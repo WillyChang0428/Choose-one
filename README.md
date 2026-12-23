@@ -81,6 +81,8 @@ ADMIN_PASSWORD=admin npm run loadtest -- http://localhost:8787 80
 
 Node.js 版本由 `.node-version` 指定為 22。
 
+> 改了 Production branch 之後，按 Retry 只會重跑舊的那次（還是 `main`）。要等該分支有新的推送，才會用新分支打包部署。
+
 ### 方法二：在自己的電腦部署
 
 需要 Node.js 22 以上與 git。
