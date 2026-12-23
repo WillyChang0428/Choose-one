@@ -41,7 +41,7 @@ function act(a: AdminAction, confirmText?: string) {
 
 const phase = computed(() => pub.value?.phase ?? 'lobby')
 const q = computed(() => admin.value?.currentQuestion ?? null)
-const qIndex = computed(() => pub.value?.question?.index ?? (q.value ? admin.value!.bank.questions.indexOf(q.value) : -1))
+const qIndex = computed(() => pub.value?.question?.index ?? (q.value ? admin.value!.bank.questions.findIndex((x) => x.id === q.value!.id) : -1))
 const isLast = computed(() => !!admin.value && qIndex.value >= admin.value.bank.questions.length - 1)
 const phaseLabel: Record<string, string> = {
   lobby: '大廳', round_intro: '關卡轉場', prepare: '準備中', answering: '作答中', judging: '等待代選',
@@ -144,6 +144,7 @@ const players = computed(() => admin.value?.players ?? [])
       <div class="flex flex-wrap gap-2">
         <button v-if="phase === 'lobby'" class="btn-primary" @click="act({ action: 'start' })">開始遊戲（{{ pub.playerCount }} 人）</button>
         <button v-if="phase === 'round_intro'" class="btn-primary" @click="act({ action: 'beginRound' })">開始本關</button>
+        <span v-if="phase === 'round_intro'" class="self-center text-ink-2">玩家正在看「{{ pub.round?.title }}」的關卡說明，按「開始本關」才會出題</span>
         <button v-if="phase === 'reveal' || phase === 'standby'" class="btn-primary" @click="act({ action: 'next' })">
           {{ isLast ? '進入結算' : '下一題' }}
         </button>
