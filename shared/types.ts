@@ -91,6 +91,12 @@ export interface Settings {
   targetMin: number
   targetMax: number
   reactions: boolean
+  /** 投影幕音量 0–100 */
+  volume: number
+  /** 背景音樂開關 */
+  bgm: boolean
+  /** 音效開關 */
+  sfx: boolean
 }
 
 export interface GameState {
@@ -169,7 +175,7 @@ export interface PublicState {
   players: { id: string; name: string; status: 'alive' | 'out' }[]
   vips: { id: string; name: string; photo: string | null; answered: boolean }[]
   targetReached: boolean
-  settings: { targetMin: number; targetMax: number; reactions: boolean }
+  settings: Settings
   summary: Summary | null
 }
 
@@ -223,4 +229,8 @@ export type ClientMsg =
   | { t: 'react'; emoji: string }
   | ({ t: 'admin' } & AdminAction)
 
-export const EMOJIS = ['😂', '🔥', '😱', '👏', '💀', '🙏', '😭', '🤡'] as const
+/** 觀戰表情：問號、加油、紅包、大便、耶穌、哭哭臉、拍手、火焰 */
+export const EMOJIS = ['❓', '💪', '🧧', '💩', '✝️', '😭', '👏', '🔥'] as const
+export const EMOJI_LABELS: Record<string, string> = {
+  '❓': '問號', '💪': '加油', '🧧': '紅包', '💩': '大便', '✝️': '耶穌', '😭': '哭哭臉', '👏': '拍手', '🔥': '火焰',
+}

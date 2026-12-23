@@ -1,71 +1,54 @@
 @import "tailwindcss";
 
+/* 版本一：赭紅＋芥末（見設計稿） */
 @theme {
-  --color-ink: #140a0a;
-  --color-ink-2: #22100f;
-  --color-ink-3: #341a17;
-  --color-gold: #f5c451;
-  --color-gold-2: #ffdf8a;
-  --color-ember: #e5484d;
-  --color-jade: #30d59b;
-  --color-sky: #4ea8ff;
-  --font-sans: "PingFang TC", "Noto Sans TC", "Microsoft JhengHei", system-ui, sans-serif;
+  --color-cream: #F8ECBA;        /* 背景 */
+  --color-card: #FFF6D6;         /* 淺色卡片 */
+  --color-ink: #3A2418;          /* 主文字、深色區塊（存活） */
+  --color-ink-2: #5C3F2E;        /* 次要文字 */
+  --color-ink-3: #735440;        /* 輔助文字 */
+  --color-opt-a: #CB7F69;        /* 選項 A：赭紅 */
+  --color-opt-a-deep: #A4513B;   /* 字母 A、標題紅 */
+  --color-opt-b: #D7B63D;        /* 選項 B：芥末 */
+  --color-opt-b-deep: #8A6A10;   /* 字母 B */
+  --color-off: #E4E1DA;          /* 停用（答錯） */
+  --color-off-line: #D4D0C8;
+  --color-off-ink: #8F8A82;
+  --color-out: #E6E0D0;          /* 淘汰畫面背景 */
+  --font-sans: "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", system-ui, sans-serif;
+  --font-num: "Anton", "Noto Sans TC", sans-serif;
 
   --animate-pop: pop 0.35s cubic-bezier(0.2, 1.4, 0.4, 1) both;
   --animate-shake: shake 0.5s ease-in-out both;
-  --animate-urgent: urgent 0.8s ease-in-out infinite;
   --animate-rise: rise 0.5s ease-out both;
-  --animate-glow: glow 1.6s ease-in-out infinite;
-  --animate-shatter: shatter 0.9s ease-in both;
   --animate-tick: tick 1s ease-out infinite;
+  --animate-blink: blink 1.4s ease-in-out infinite;
+  --animate-ring: ring 1.6s ease-out infinite;
+  --animate-crack: crack 0.6s ease-out both;
+  --animate-grow: grow 1s ease-out both;
+  --animate-grow-x: grow-x 1s ease-out both;
+  --animate-stamp: stamp 0.5s 0.2s ease-out both;
 }
 
-@keyframes pop {
-  0% { transform: scale(0.4); opacity: 0; }
-  100% { transform: scale(1); opacity: 1; }
-}
+@keyframes pop { from { transform: scale(0.5); opacity: 0; } }
 @keyframes shake {
   0%, 100% { transform: translateX(0); }
-  20%, 60% { transform: translateX(-10px); }
-  40%, 80% { transform: translateX(10px); }
+  25%, 75% { transform: translateX(-8px); }
+  50% { transform: translateX(8px); }
 }
+@keyframes rise { from { transform: translateY(24px); opacity: 0; } }
+@keyframes tick { from { transform: scale(1.3); } }
+@keyframes blink { 0%, 100% { opacity: 1; } 50% { opacity: 0.35; } }
+@keyframes ring { from { transform: scale(0.4); opacity: 1; } to { transform: scale(1.6); opacity: 0; } }
+@keyframes crack { 0% { transform: scale(1); } 30% { transform: scale(1.1) rotate(-4deg); } 100% { transform: scale(1) rotate(0); } }
+@keyframes grow { from { transform: scaleY(0); } }
+@keyframes grow-x { from { transform: scaleX(0); } }
+@keyframes stamp { from { transform: scale(1.8) rotate(-8deg); opacity: 0; } }
 @keyframes urgent {
-  0%, 100% { box-shadow: inset 0 0 0 0 rgb(229 72 77 / 0); }
-  50% { box-shadow: inset 0 0 0 10px rgb(229 72 77 / 0.7); }
+  0%, 100% { box-shadow: inset 0 0 0 0 rgb(203 127 105 / 0); }
+  50% { box-shadow: inset 0 0 0 10px rgb(203 127 105 / 0.75); }
 }
-@keyframes rise {
-  0% { transform: translateY(24px); opacity: 0; }
-  100% { transform: translateY(0); opacity: 1; }
-}
-@keyframes glow {
-  0%, 100% { filter: drop-shadow(0 0 0 rgb(245 196 81 / 0)); }
-  50% { filter: drop-shadow(0 0 24px rgb(245 196 81 / 0.8)); }
-}
-@keyframes shatter {
-  0% { transform: scale(1) rotate(0); filter: grayscale(0); opacity: 1; }
-  30% { transform: scale(1.08) rotate(-2deg); }
-  100% { transform: scale(0.9) rotate(3deg) translateY(30px); filter: grayscale(1); opacity: 0.35; }
-}
-@keyframes tick {
-  0% { transform: scale(1.35); }
-  100% { transform: scale(1); }
-}
-
-html, body {
-  background: var(--color-ink);
-  color: #fdf3e7;
-  -webkit-tap-highlight-color: transparent;
-  overscroll-behavior: none;
-}
-
-.bg-festive {
-  background:
-    radial-gradient(1200px 600px at 50% -10%, rgb(229 72 77 / 0.25), transparent 70%),
-    radial-gradient(800px 400px at 50% 110%, rgb(245 196 81 / 0.12), transparent 70%),
-    var(--color-ink);
-}
-
-.text-shadow-gold { text-shadow: 0 0 24px rgb(245 196 81 / 0.6); }
+.animate-urgent { animation: urgent 0.9s infinite; }
 
 /* 投影幕的表情飄浮 */
 @keyframes float-up {
@@ -74,3 +57,16 @@ html, body {
   100% { transform: translate(var(--drift, 0px), -85vh) scale(1); opacity: 0; }
 }
 .float-up { animation: float-up 3.2s ease-out forwards; }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; }
+}
+
+html, body {
+  background: var(--color-cream);
+  color: var(--color-ink);
+  -webkit-tap-highlight-color: transparent;
+  overscroll-behavior: none;
+}
+
+.font-num { font-family: var(--font-num); font-weight: 400; }

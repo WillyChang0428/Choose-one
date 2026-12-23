@@ -10,7 +10,7 @@ export const PREPARE_MS = 3000
 export const GRACE_MS = 600
 export const NAME_MAX = 12
 
-export const DEFAULT_SETTINGS: Settings = { targetMin: 10, targetMax: 20, reactions: true }
+export const DEFAULT_SETTINGS: Settings = { targetMin: 10, targetMax: 20, reactions: true, volume: 70, bgm: true, sfx: true }
 
 export function randomId(len = 10): string {
   const chars = 'abcdefghijkmnpqrstuvwxyz23456789'

@@ -43,31 +43,38 @@ async function join() {
     joining.value = false
   }
 }
+const nameLen = computed(() => [...name.value.trim()].length)
 </script>
 
 <template>
-  <div v-if="!token" class="flex min-h-dvh flex-col items-center justify-center gap-8 bg-festive px-6">
-    <div class="text-center">
-      <div class="mb-3 text-7xl animate-glow">🎯</div>
-      <h1 class="text-4xl font-black text-gold text-shadow-gold">殘酷二選一</h1>
-      <p class="mt-2 text-white/60">選錯就淘汰，撐到最後的人上台！</p>
+  <div v-if="!token" class="relative flex min-h-dvh flex-col bg-cream px-7 pt-16 pb-10">
+    <div class="absolute inset-x-6 top-5 flex justify-between" aria-hidden="true">
+      <span v-for="i in 12" :key="i" class="size-2 animate-blink rounded-full bg-opt-b" :style="{ animationDelay: i % 2 ? '0.7s' : '0s' }" />
     </div>
-    <form class="flex w-full max-w-sm flex-col gap-3" @submit.prevent="join">
+    <div class="flex flex-1 flex-col items-center justify-center gap-3 text-center">
+      <span class="pl-[0.5em] text-[15px] font-bold tracking-[0.5em] text-opt-a-deep">2027 尾牙</span>
+      <h1 class="text-[52px] leading-tight font-black text-opt-a-deep">殘酷二選一</h1>
+      <p class="mt-2 leading-relaxed text-ink-2">每題二選一，選錯就淘汰<br>撐到最後的人上台！</p>
+    </div>
+    <form class="flex flex-col gap-3.5" @submit.prevent="join">
+      <label for="nick" class="text-[15px] font-bold text-ink-2">你的暱稱</label>
       <input
-        v-model="name" maxlength="12" placeholder="輸入你的暱稱" autocomplete="off" enterkeyhint="go"
-        class="rounded-2xl border-2 border-white/15 bg-white/5 px-5 py-4 text-center text-xl outline-none focus:border-gold"
+        id="nick" v-model="name" maxlength="12" autocomplete="off" enterkeyhint="go" placeholder="輸入暱稱"
+        class="h-[60px] rounded-[18px] border-2 border-ink bg-white/45 text-center text-[22px] outline-none placeholder:text-ink-3/60 focus:border-opt-a-deep"
       >
+      <span class="text-right text-[13px] text-ink-3">{{ nameLen }} / 12 字</span>
       <button
         type="submit" :disabled="joining || !name.trim()"
-        class="rounded-2xl bg-gold py-4 text-xl font-black text-ink transition active:scale-95 disabled:opacity-40"
+        class="h-[60px] rounded-[18px] bg-opt-a text-xl font-black text-white shadow-[0_6px_0_var(--color-opt-a-deep)] transition active:translate-y-1 active:shadow-[0_2px_0_var(--color-opt-a-deep)] disabled:opacity-50"
       >{{ joining ? '加入中…' : '加入遊戲' }}</button>
-      <p v-if="joinError" class="animate-shake text-center text-ember">{{ joinError }}</p>
+      <p v-if="joinError" class="animate-shake text-center font-bold text-opt-a-deep" role="alert">{{ joinError }}</p>
+      <p class="mt-1.5 text-center text-[13px] leading-relaxed text-ink-3">建議使用行動網路，避免現場 WiFi 擁擠</p>
     </form>
   </div>
 
   <template v-else>
     <PlayView v-if="conn.pub.value && conn.me.value" :conn="conn" />
-    <div v-else class="grid min-h-dvh place-items-center bg-festive text-white/60">連線中…</div>
+    <div v-else class="grid min-h-dvh place-items-center bg-cream text-ink-3">連線中…</div>
     <ConnectionToast :conn="conn" />
   </template>
 </template>

@@ -48,6 +48,7 @@ export class GameRoom extends DurableObject<Env> {
     }
     this.s = E.createState(bank, m.get('vips') ?? {})
     Object.assign(this.s, m.get('core') ?? {})
+    this.s.settings = { ...E.DEFAULT_SETTINGS, ...this.s.settings }
     this.s.players = m.get('players') ?? {}
     this.s.answers = m.get('answers') ?? {}
   }
@@ -288,6 +289,9 @@ export class GameRoom extends DurableObject<Env> {
         if (st.targetMin !== undefined) s.settings.targetMin = int(st.targetMin, s.settings.targetMin)
         if (st.targetMax !== undefined) s.settings.targetMax = int(st.targetMax, s.settings.targetMax)
         if (st.reactions !== undefined) s.settings.reactions = !!st.reactions
+        if (st.volume !== undefined) s.settings.volume = Math.min(100, int(st.volume, s.settings.volume))
+        if (st.bgm !== undefined) s.settings.bgm = !!st.bgm
+        if (st.sfx !== undefined) s.settings.sfx = !!st.sfx
         break
       }
       case 'saveBank': {
