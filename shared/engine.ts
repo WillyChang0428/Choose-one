@@ -1,0 +1,423 @@
+// 遊戲規則引擎：純函式，不碰網路或儲存。Durable Object 負責呼叫並保存結果。
+// 所有函式都直接修改傳入的 state，回傳值用來告訴呼叫者發生了什麼事。
+
+import type {
+  AnswerRec, Bank, Choice, GameState, Player, Question, QResult, Settings, Summary, Vip,
+} from './types'
+
+export const PREPARE_MS = 3000
+/** 截止後仍接受作答的寬限時間（抵銷網路延遲） */
+export const GRACE_MS = 600
+export const NAME_MAX = 12
+
+export const DEFAULT_SETTINGS: Settings = { targetMin: 10, targetMax: 20, reactions: true }
+
+export function randomId(len = 10): string {
+  const chars = 'abcdefghijkmnpqrstuvwxyz23456789'
+  const bytes = new Uint8Array(len)
+  crypto.getRandomValues(bytes)
+  let s = ''
+  for (const b of bytes) s += chars[b % chars.length]
+  return s
+}
+
+export function createState(bank: Bank, vips: Record<string, Vip>, settings: Settings = DEFAULT_SETTINGS): GameState {
+  return {
+    phase: 'lobby',
+    qIndex: -1,
+    phaseEndsAt: null,
+    answeringStartedAt: null,
+    lastRoundId: null,
+    players: {},
+    answers: {},
+    vipAnswers: {},
+    results: {},
+    settings: { ...settings },
+    bank,
+    vips,
+  }
+}
+
+/** 清空玩家與作答紀錄，保留題庫、指定人物與設定 */
+export function resetGame(s: GameState): void {
+  Object.assign(s, createState(s.bank, s.vips, s.settings))
+}
+
+export function currentQuestion(s: GameState): Question | null {
+  return s.bank.questions[s.qIndex] ?? null
+}
+
+export function alivePlayers(s: GameState): Player[] {
+  return Object.values(s.players).filter((p) => p.status === 'alive')
+}
+
+const normName = (n: string) => n.trim().toLowerCase()
+
+// ---------- 加入 ----------
+
+export type JoinResult = { ok: true; player: Player } | { ok: false; error: string }
+
+export function join(s: GameState, rawName: string, now: number): JoinResult {
+  const name = (rawName ?? '').trim().replace(/\s+/g, ' ')
+  if (!name) return { ok: false, error: '請輸入暱稱' }
+  if ([...name].length > NAME_MAX) return { ok: false, error: `暱稱最多 ${NAME_MAX} 個字` }
+  if (s.phase !== 'lobby') return { ok: false, error: '遊戲已經開始，無法加入' }
+  const n = normName(name)
+  if (Object.values(s.vips).some((v) => normName(v.name) === n)) return { ok: false, error: '這個名字保留給特別來賓' }
+  if (Object.values(s.players).some((p) => normName(p.name) === n)) return { ok: false, error: '這個暱稱已經有人用了' }
+  const player: Player = {
+    id: randomId(8), name, token: randomId(24), status: 'alive', eliminatedAt: null, muted: false, joinedAt: now,
+  }
+  s.players[player.id] = player
+  return { ok: true, player }
+}
+
+// ---------- 流程 ----------
+
+export type StepResult = { ok: true } | { ok: false; error: string }
+const fail = (error: string): StepResult => ({ ok: false, error })
+const OK: StepResult = { ok: true }
+
+/** 大廳 → 第一題；公布／待命 → 下一題；最後一題之後 → 結算 */
+export function advance(s: GameState, now: number): StepResult {
+  if (!['lobby', 'reveal', 'standby'].includes(s.phase)) return fail('目前無法進入下一題')
+  if (s.phase === 'lobby' && Object.keys(s.players).length === 0) return fail('還沒有玩家加入')
+  const next = s.qIndex + 1
+  if (next >= s.bank.questions.length) {
+    finish(s)
+    return OK
+  }
+  s.qIndex = next
+  const q = s.bank.questions[next]!
+  if (q.roundId !== s.lastRoundId && s.bank.rounds.some((r) => r.id === q.roundId)) {
+    s.phase = 'round_intro'
+    s.phaseEndsAt = null
+    return OK
+  }
+  startPrepare(s, now)
+  return OK
+}
+
+export function beginRound(s: GameState, now: number): StepResult {
+  if (s.phase !== 'round_intro') return fail('目前不在關卡轉場')
+  startPrepare(s, now)
+  return OK
+}
+
+function startPrepare(s: GameState, now: number): void {
+  const q = currentQuestion(s)!
+  s.lastRoundId = q.roundId
+  s.phase = 'prepare'
+  s.phaseEndsAt = now + PREPARE_MS
+  s.answeringStartedAt = null
+  s.answers[s.qIndex] = {}
+  s.vipAnswers[s.qIndex] = {}
+  delete s.results[s.qIndex]
+}
+
+/** 依時間推進：準備 → 作答 → 截止。回傳狀態是否改變 */
+export function tick(s: GameState, now: number): boolean {
+  if (s.phase === 'prepare' && s.phaseEndsAt !== null && now >= s.phaseEndsAt) {
+    const q = currentQuestion(s)!
+    s.phase = 'answering'
+    s.answeringStartedAt = s.phaseEndsAt
+    s.phaseEndsAt = s.answeringStartedAt + q.seconds * 1000
+    // 時間可能已經過了很久（例如伺服器重啟），再推進一次
+    tick(s, now)
+    return true
+  }
+  if (s.phase === 'answering' && s.phaseEndsAt !== null && now >= s.phaseEndsAt + GRACE_MS) {
+    close(s)
+    return true
+  }
+  return false
+}
+
+/** 下一次需要叫醒伺服器的時間 */
+export function nextWakeAt(s: GameState): number | null {
+  if (s.phase === 'prepare' && s.phaseEndsAt) return s.phaseEndsAt
+  if (s.phase === 'answering' && s.phaseEndsAt) return s.phaseEndsAt + GRACE_MS
+  return null
+}
+
+// ---------- 作答 ----------
+
+export type AnswerResult = { ok: true; closed: boolean } | { ok: false; error: string }
+
+export function answer(
+  s: GameState, who: { kind: 'player' | 'vip'; id: string }, choice: Choice, now: number,
+): AnswerResult {
+  if (choice !== 'A' && choice !== 'B') return { ok: false, error: '無效的選項' }
+  if (s.phase !== 'answering' || s.answeringStartedAt === null || s.phaseEndsAt === null) {
+    return { ok: false, error: '現在不能作答' }
+  }
+  if (now > s.phaseEndsAt + GRACE_MS) return { ok: false, error: '時間到了' }
+  const ms = Math.max(0, now - s.answeringStartedAt)
+  if (who.kind === 'player') {
+    const p = s.players[who.id]
+    if (!p) return { ok: false, error: '找不到玩家' }
+    const book = (s.answers[s.qIndex] ??= {})
+    if (book[p.id]) return { ok: false, error: '已經作答過了' }
+    book[p.id] = { choice, ms, alive: p.status === 'alive' }
+  } else {
+    if (!s.vips[who.id]) return { ok: false, error: '找不到特別來賓' }
+    const book = (s.vipAnswers[s.qIndex] ??= {})
+    if (book[who.id]) return { ok: false, error: '已經作答過了' }
+    book[who.id] = { choice, ms, alive: true }
+  }
+  if (allRequiredAnswered(s)) {
+    close(s)
+    return { ok: true, closed: true }
+  }
+  return { ok: true, closed: false }
+}
+
+/** 所有存活者（以及 C 類的指定人物）都作答了，就提早截止 */
+function allRequiredAnswered(s: GameState): boolean {
+  const q = currentQuestion(s)
+  if (!q) return false
+  const book = s.answers[s.qIndex] ?? {}
+  const alive = alivePlayers(s)
+  if (alive.length === 0) return false
+  if (!alive.every((p) => book[p.id])) return false
+  if (q.type === 'C') return !!(q.vipId && s.vipAnswers[s.qIndex]?.[q.vipId])
+  return true
+}
+
+export function answeredCount(s: GameState): number {
+  return Object.keys(s.answers[s.qIndex] ?? {}).length
+}
+
+/** 截止作答：C 類若指定人物沒作答，等主持人代選 */
+function close(s: GameState): void {
+  const q = currentQuestion(s)!
+  s.phaseEndsAt = null
+  if (q.type === 'C') {
+    const vipAns = q.vipId ? s.vipAnswers[s.qIndex]?.[q.vipId] : undefined
+    if (!vipAns) {
+      s.phase = 'judging'
+      return
+    }
+    reveal(s, vipAns.choice, false)
+    return
+  }
+  reveal(s, null, false)
+}
+
+export function hostPick(s: GameState, choice: Choice): StepResult {
+  if (s.phase !== 'judging') return fail('目前不需要代選')
+  if (choice !== 'A' && choice !== 'B') return fail('無效的選項')
+  reveal(s, choice, true)
+  return OK
+}
+
+// ---------- 判定 ----------
+
+export function judge(
+  q: Question,
+  alive: string[],
+  book: Record<string, AnswerRec>,
+  vipChoice: Choice | null,
+): Omit<QResult, 'hostPicked'> {
+  const counts = { A: 0, B: 0, none: 0 }
+  for (const id of alive) {
+    const a = book[id]
+    if (!a) counts.none++
+    else counts[a.choice]++
+  }
+
+  let outcome: QResult['outcome']
+  let winner: Choice | null = null
+  if (q.type === 'A') {
+    winner = q.correct ?? 'A'
+    outcome = winner
+  } else if (q.type === 'B') {
+    if (counts.A === counts.B) {
+      outcome = 'tie'
+    } else {
+      const more: Choice = counts.A > counts.B ? 'A' : 'B'
+      winner = q.survive === 'minority' ? (more === 'A' ? 'B' : 'A') : more
+      outcome = winner
+    }
+  } else {
+    winner = vipChoice ?? 'A'
+    outcome = winner
+  }
+
+  // 平手：有作答的人都存活；其餘：選錯或沒作答就淘汰
+  let eliminated = alive.filter((id) => {
+    const a = book[id]
+    if (!a) return true
+    return winner !== null && a.choice !== winner
+  })
+
+  // 全員淘汰：本題作廢
+  if (alive.length > 0 && eliminated.length === alive.length) {
+    outcome = 'void'
+    winner = null
+    eliminated = []
+  }
+
+  return { outcome, winner, counts, eliminated, vipChoice: q.type === 'C' ? vipChoice : null }
+}
+
+function reveal(s: GameState, vipChoice: Choice | null, hostPicked: boolean): void {
+  const q = currentQuestion(s)!
+  const alive = alivePlayers(s).map((p) => p.id)
+  const res = judge(q, alive, s.answers[s.qIndex] ?? {}, vipChoice)
+  for (const id of res.eliminated) {
+    const p = s.players[id]!
+    p.status = 'out'
+    p.eliminatedAt = s.qIndex
+  }
+  s.results[s.qIndex] = { ...res, hostPicked }
+  s.phase = 'reveal'
+  s.phaseEndsAt = null
+}
+
+// ---------- 主持人工具 ----------
+
+/** 撤銷本題：還原淘汰結果，下一次「下一題」會重出同一題 */
+export function undo(s: GameState): StepResult {
+  if (!['reveal', 'judging', 'prepare', 'answering', 'round_intro'].includes(s.phase)) return fail('目前沒有可以撤銷的題目')
+  const res = s.results[s.qIndex]
+  if (res) {
+    for (const id of res.eliminated) {
+      const p = s.players[id]
+      if (p && p.eliminatedAt === s.qIndex) {
+        p.status = 'alive'
+        p.eliminatedAt = null
+      }
+    }
+  }
+  delete s.results[s.qIndex]
+  delete s.answers[s.qIndex]
+  delete s.vipAnswers[s.qIndex]
+  s.qIndex -= 1
+  s.lastRoundId = s.qIndex >= 0 ? s.bank.questions[s.qIndex]?.roundId ?? null : null
+  s.phase = s.qIndex < 0 ? 'lobby' : 'standby'
+  s.phaseEndsAt = null
+  s.answeringStartedAt = null
+  return OK
+}
+
+/** 跳過本題：不計結果，下一題接著出 */
+export function skip(s: GameState): StepResult {
+  if (!['prepare', 'answering', 'judging', 'round_intro'].includes(s.phase)) return fail('目前沒有進行中的題目')
+  delete s.answers[s.qIndex]
+  delete s.vipAnswers[s.qIndex]
+  s.results[s.qIndex] = {
+    outcome: 'skipped', winner: null, counts: { A: 0, B: 0, none: 0 }, eliminated: [], vipChoice: null, hostPicked: false,
+  }
+  s.phase = 'standby'
+  s.phaseEndsAt = null
+  s.answeringStartedAt = null
+  return OK
+}
+
+export function finish(s: GameState): void {
+  s.phase = 'finished'
+  s.phaseEndsAt = null
+}
+
+export function setStatus(s: GameState, playerId: string, status: 'alive' | 'out'): StepResult {
+  const p = s.players[playerId]
+  if (!p) return fail('找不到玩家')
+  p.status = status
+  p.eliminatedAt = status === 'out' ? Math.max(s.qIndex, 0) : null
+  return OK
+}
+
+export function targetReached(s: GameState): boolean {
+  return s.qIndex >= 0 && alivePlayers(s).length <= s.settings.targetMax
+}
+
+// ---------- 結算 ----------
+
+export function summarize(s: GameState): Summary {
+  const players = Object.values(s.players)
+  const qs = s.bank.questions
+
+  const summaries = players.map((p) => {
+    let correct = 0, answered = 0, totalMs = 0, ghostCorrect = 0, ghostAnswered = 0
+    for (const [qi, res] of Object.entries(s.results)) {
+      const a = s.answers[Number(qi)]?.[p.id]
+      if (!a || !res.winner) continue
+      if (a.alive) {
+        answered++
+        totalMs += a.ms
+        if (a.choice === res.winner) correct++
+      } else {
+        ghostAnswered++
+        if (a.choice === res.winner) ghostCorrect++
+      }
+    }
+    return {
+      id: p.id, name: p.name, status: p.status, eliminatedAt: p.eliminatedAt,
+      correct, answered, avgMs: answered ? Math.round(totalMs / answered) : null, ghostCorrect, ghostAnswered,
+    }
+  })
+  summaries.sort((a, b) =>
+    (a.status === b.status ? 0 : a.status === 'alive' ? -1 : 1)
+    || (b.eliminatedAt ?? Infinity) - (a.eliminatedAt ?? Infinity)
+    || b.correct - a.correct
+    || (a.avgMs ?? Infinity) - (b.avgMs ?? Infinity))
+
+  const questions = qs.map((q, index) => {
+    const res = s.results[index] ?? null
+    let fastest: string | null = null
+    if (res?.winner) {
+      let best = Infinity
+      for (const [pid, a] of Object.entries(s.answers[index] ?? {})) {
+        if (a.alive && a.choice === res.winner && a.ms < best) {
+          best = a.ms
+          fastest = s.players[pid]?.name ?? null
+        }
+      }
+    }
+    return { index, text: q.text, result: res, fastest }
+  }).filter((q) => q.result)
+
+  const vipFans = Object.values(s.vips).map((v) => {
+    const matches = new Map<string, number>()
+    for (const [qi, book] of Object.entries(s.vipAnswers)) {
+      const va = book[v.id]
+      if (!va) continue
+      for (const [pid, a] of Object.entries(s.answers[Number(qi)] ?? {})) {
+        if (a.choice === va.choice) matches.set(pid, (matches.get(pid) ?? 0) + 1)
+      }
+    }
+    const ranking = [...matches.entries()]
+      .map(([pid, m]) => ({ name: s.players[pid]?.name ?? '?', matches: m }))
+      .sort((a, b) => b.matches - a.matches)
+      .slice(0, 10)
+    return { vipId: v.id, vipName: v.name, ranking }
+  })
+
+  return {
+    survivors: players.filter((p) => p.status === 'alive').map((p) => p.name),
+    players: summaries,
+    questions,
+    vipFans,
+  }
+}
+
+// ---------- 題庫驗證 ----------
+
+export function validateBank(bank: Bank, vips: Record<string, Vip>): string | null {
+  if (!bank || !Array.isArray(bank.rounds) || !Array.isArray(bank.questions)) return '題庫格式錯誤'
+  const ids = new Set<string>()
+  for (const [i, q] of bank.questions.entries()) {
+    const label = `第 ${i + 1} 題`
+    if (!q.id || ids.has(q.id)) return `${label}：id 重複或空白`
+    ids.add(q.id)
+    if (!q.text?.trim()) return `${label}：缺少題目文字`
+    if (!q.optionA?.trim() || !q.optionB?.trim()) return `${label}：缺少選項文字`
+    if (!['A', 'B', 'C'].includes(q.type)) return `${label}：類型必須是 A、B 或 C`
+    if (q.type === 'A' && q.correct !== 'A' && q.correct !== 'B') return `${label}：A 類需要設定正確答案`
+    if (q.type === 'B' && q.survive !== 'majority' && q.survive !== 'minority') return `${label}：B 類需要設定多數或少數存活`
+    if (q.type === 'C' && (!q.vipId || !vips[q.vipId])) return `${label}：C 類需要指定人物`
+    if (!(q.seconds >= 5 && q.seconds <= 60)) return `${label}：作答秒數需介於 5～60`
+  }
+  return null
+}

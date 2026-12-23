@@ -1,0 +1,2 @@
+# 複製成 .dev.vars 供本機開發使用；正式環境請用 `npx wrangler secret put ADMIN_PASSWORD`
+ADMIN_PASSWORD=admin

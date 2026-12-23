@@ -1,0 +1,36 @@
+{
+  "name": "choose-one",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "concurrently -k -n worker,web -c yellow,cyan \"npm:dev:worker\" \"npm:dev:web\"",
+    "dev:worker": "mkdir -p .output/public && wrangler dev --port 8787",
+    "dev:web": "nuxt dev",
+    "build": "nuxt generate",
+    "preview": "npm run build && wrangler dev --port 8787",
+    "deploy": "npm run build && wrangler deploy",
+    "test": "vitest run",
+    "typecheck": "nuxt typecheck && tsc -p worker --noEmit",
+    "loadtest": "node scripts/loadtest.mjs",
+    "postinstall": "nuxt prepare"
+  },
+  "dependencies": {
+    "@tailwindcss/vite": "^4.3.5",
+    "canvas-confetti": "^1.9.4",
+    "nuxt": "^4.7.1",
+    "qrcode": "^1.5.4",
+    "tailwindcss": "^4.3.5",
+    "vue": "^3.5.48",
+    "vue-router": "^5.7.6"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^5.20261217.1",
+    "@types/canvas-confetti": "^1.9.0",
+    "@types/qrcode": "^1.5.6",
+    "concurrently": "^10.1.0",
+    "typescript": "^6.0.3",
+    "vitest": "^5.1.2",
+    "vue-tsc": "^3.4.4",
+    "wrangler": "^4.177.0"
+  }
+}

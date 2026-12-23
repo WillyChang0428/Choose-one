@@ -1,0 +1,431 @@
+// 遊戲房間（Durable Object）：保存狀態、管理 WebSocket 連線、驅動計時。
+// 遊戲規則都在 shared/engine.ts，這裡只負責 I/O。
+
+import { DurableObject } from 'cloudflare:workers'
+import * as E from '../shared/engine'
+import { SEED_BANK, SEED_VIPS } from '../shared/seed'
+import type { AdminAction, ClientMsg, GameState, ServerMsg, Vip } from '../shared/types'
+import { EMOJIS } from '../shared/types'
+import { adminExtra, playerMe, publicState, vipMe } from '../shared/views'
+import type { Env } from './index'
+
+type Role = 'player' | 'vip' | 'screen' | 'admin'
+interface Att { role: Role; id: string }
+
+const CORE_KEYS = ['phase', 'qIndex', 'phaseEndsAt', 'answeringStartedAt', 'lastRoundId', 'results', 'vipAnswers', 'settings'] as const
+
+/** 表情：每人每秒最多 3 個 */
+const REACT_LIMIT = 3
+const REACT_WINDOW_MS = 1000
+
+const json = (data: unknown, status = 200) =>
+  new Response(JSON.stringify(data), { status, headers: { 'content-type': 'application/json; charset=utf-8' } })
+
+export class GameRoom extends DurableObject<Env> {
+  private s!: GameState
+  private reactLog = new Map<string, number[]>()
+  private broadcastTimer: ReturnType<typeof setTimeout> | null = null
+  private adminTimer: ReturnType<typeof setTimeout> | null = null
+
+  constructor(ctx: DurableObjectState, env: Env) {
+    super(ctx, env)
+    // 心跳由執行環境直接回應，不會喚醒休眠中的 Durable Object
+    ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair('ping', 'pong'))
+    ctx.blockConcurrencyWhile(() => this.load())
+  }
+
+  // ---------- 儲存 ----------
+
+  private async load(): Promise<void> {
+    const m = await this.ctx.storage.get<any>(['core', 'players', 'answers', 'bank', 'vips'])
+    const bank = m.get('bank')
+    if (!bank) {
+      const vips: Record<string, Vip> = {}
+      for (const v of Object.values(structuredClone(SEED_VIPS))) vips[v.id] = { ...v, token: E.randomId(24) }
+      this.s = E.createState(structuredClone(SEED_BANK), vips)
+      this.persist(true)
+      return
+    }
+    this.s = E.createState(bank, m.get('vips') ?? {})
+    Object.assign(this.s, m.get('core') ?? {})
+    this.s.players = m.get('players') ?? {}
+    this.s.answers = m.get('answers') ?? {}
+  }
+
+  private persist(all = false): void {
+    const core: Record<string, unknown> = {}
+    for (const k of CORE_KEYS) core[k] = this.s[k]
+    const entries: Record<string, unknown> = { core, players: this.s.players, answers: this.s.answers }
+    if (all) {
+      entries.bank = this.s.bank
+      entries.vips = this.s.vips
+    }
+    // 不需要 await：輸出閘門會在寫入完成後才送出回應與訊息
+    this.ctx.storage.put(entries).catch((e) => console.error('persist failed', e))
+  }
+
+  /** 狀態改變後：存檔、排定計時器、廣播 */
+  private commit(all = false): void {
+    this.persist(all)
+    this.schedule()
+    this.broadcast()
+  }
+
+  private schedule(): void {
+    const at = E.nextWakeAt(this.s)
+    if (at) this.ctx.storage.setAlarm(at).catch((e) => console.error('setAlarm failed', e))
+    else this.ctx.storage.deleteAlarm().catch(() => {})
+  }
+
+  async alarm(): Promise<void> {
+    if (E.tick(this.s, Date.now())) this.commit()
+    else this.schedule()
+  }
+
+  // ---------- HTTP ----------
+
+  async fetch(request: Request): Promise<Response> {
+    const url = new URL(request.url)
+    if (url.pathname === '/ws') return this.upgrade(request, url)
+    if (url.pathname === '/api/join' && request.method === 'POST') {
+      const body = await request.json<{ name?: string }>().catch(() => ({ name: '' }))
+      const r = E.join(this.s, String(body.name ?? ''), Date.now())
+      if (!r.ok) return json({ error: r.error }, 400)
+      // 大量玩家同時加入時，合併廣播，避免每加入一人就推送給所有人
+      this.persist()
+      this.broadcastSoon()
+      return json({ id: r.player.id, token: r.player.token, name: r.player.name })
+    }
+    if (url.pathname === '/api/health') return json({ ok: true, phase: this.s.phase, players: Object.keys(this.s.players).length })
+    return json({ error: 'not found' }, 404)
+  }
+
+  private upgrade(request: Request, url: URL): Response {
+    if (request.headers.get('Upgrade') !== 'websocket') return json({ error: 'expected websocket' }, 426)
+    const { 0: client, 1: server } = new WebSocketPair()
+    const role = url.searchParams.get('role') as Role
+    const token = url.searchParams.get('token') ?? ''
+
+    let att: Att | null = null
+    let reject: [number, string] | null = null
+    if (role === 'player') {
+      const p = Object.values(this.s.players).find((x) => x.token === token)
+      if (p) att = { role, id: p.id }
+      else reject = [4001, '找不到玩家，請重新加入']
+    } else if (role === 'vip') {
+      const v = Object.values(this.s.vips).find((x) => x.token === token)
+      if (v) att = { role, id: v.id }
+      else reject = [4001, '連結已失效，請向主持人索取新的 QR Code']
+    } else if (role === 'admin') {
+      const pw = this.env.ADMIN_PASSWORD
+      if (pw && token === pw) att = { role, id: 'admin' }
+      else reject = [4003, pw ? '密碼錯誤' : '伺服器尚未設定 ADMIN_PASSWORD']
+    } else if (role === 'screen') {
+      att = { role, id: 'screen' }
+    } else {
+      reject = [4000, '未知的角色']
+    }
+
+    if (!att) {
+      // 先接受再關閉，前端才收得到關閉代碼
+      server.accept()
+      server.close(reject![0], reject![1])
+      return new Response(null, { status: 101, webSocket: client })
+    }
+
+    if (att.role === 'vip') {
+      // 同一位指定人物只允許一支手機
+      for (const old of this.ctx.getWebSockets(`v:${att.id}`)) old.close(4009, '已在其他裝置登入')
+    }
+    const tags: string[] = [att.role]
+    if (att.role === 'player') tags.push(`p:${att.id}`)
+    if (att.role === 'vip') tags.push(`v:${att.id}`)
+    this.ctx.acceptWebSocket(server, tags)
+    server.serializeAttachment(att)
+    this.sendState(server, att)
+    if (att.role !== 'screen') this.broadcastAdmins()
+    return new Response(null, { status: 101, webSocket: client })
+  }
+
+  // ---------- WebSocket ----------
+
+  async webSocketMessage(ws: WebSocket, raw: string | ArrayBuffer): Promise<void> {
+    if (typeof raw !== 'string') return
+    const att = ws.deserializeAttachment() as Att | null
+    if (!att) return
+    let msg: ClientMsg
+    try {
+      msg = JSON.parse(raw)
+    } catch {
+      return
+    }
+    switch (msg.t) {
+      case 'answer':
+        return this.onAnswer(ws, att, msg.choice)
+      case 'react':
+        return this.onReact(att, msg.emoji)
+      case 'admin':
+        if (att.role !== 'admin') return
+        return this.onAdmin(ws, msg)
+    }
+  }
+
+  async webSocketClose(ws: WebSocket, code: number, reason: string): Promise<void> {
+    try {
+      ws.close(code, reason)
+    } catch {}
+    const att = ws.deserializeAttachment() as Att | null
+    if (att && att.role !== 'screen') this.broadcastAdmins()
+  }
+
+  async webSocketError(ws: WebSocket): Promise<void> {
+    const att = ws.deserializeAttachment() as Att | null
+    if (att && att.role !== 'screen') this.broadcastAdmins()
+  }
+
+  private onAnswer(ws: WebSocket, att: Att, choice: 'A' | 'B'): void {
+    if (att.role !== 'player' && att.role !== 'vip') return
+    const r = E.answer(this.s, { kind: att.role, id: att.id }, choice, Date.now())
+    if (!r.ok) {
+      this.send(ws, { t: 'error', message: r.error })
+      this.sendState(ws, att)
+      return
+    }
+    if (r.closed) {
+      this.commit()
+      return
+    }
+    this.persist()
+    this.sendState(ws, att)
+    const vipAnswered = Object.keys(this.s.vipAnswers[this.s.qIndex] ?? {})
+    const progress = JSON.stringify({ t: 'progress', answeredCount: E.answeredCount(this.s), vipAnswered } satisfies ServerMsg)
+    for (const other of this.ctx.getWebSockets()) this.sendRaw(other, progress)
+  }
+
+  private onReact(att: Att, emoji: string): void {
+    if (!this.s.settings.reactions || !(EMOJIS as readonly string[]).includes(emoji)) return
+    let name = ''
+    let vip = false
+    if (att.role === 'player') {
+      const p = this.s.players[att.id]
+      if (!p || p.muted) return
+      // 遊戲進行中只有被淘汰的人能送；大廳與結算時大家都能送
+      const open = this.s.phase === 'lobby' || this.s.phase === 'finished'
+      if (!open && p.status !== 'out') return
+      name = p.name
+    } else if (att.role === 'vip') {
+      const v = this.s.vips[att.id]
+      if (!v) return
+      name = v.name
+      vip = true
+    } else {
+      return
+    }
+    const now = Date.now()
+    const log = (this.reactLog.get(att.id) ?? []).filter((t) => now - t < REACT_WINDOW_MS)
+    if (log.length >= REACT_LIMIT) return
+    log.push(now)
+    this.reactLog.set(att.id, log)
+    const out = JSON.stringify({ t: 'react', emoji, name, vip } satisfies ServerMsg)
+    for (const ws of this.ctx.getWebSockets('screen')) this.sendRaw(ws, out)
+  }
+
+  private onAdmin(ws: WebSocket, a: AdminAction): void {
+    const s = this.s
+    const now = Date.now()
+    let r: E.StepResult = { ok: true }
+    let all = false
+    switch (a.action) {
+      case 'start':
+        if (s.phase !== 'lobby') r = { ok: false, error: '遊戲已經開始' }
+        else r = E.advance(s, now)
+        break
+      case 'next':
+        r = s.phase === 'lobby' ? { ok: false, error: '請按「開始遊戲」' } : E.advance(s, now)
+        break
+      case 'beginRound':
+        r = E.beginRound(s, now)
+        break
+      case 'pickVip':
+        r = E.hostPick(s, a.choice)
+        break
+      case 'undo':
+        r = E.undo(s)
+        break
+      case 'skip':
+        r = E.skip(s)
+        break
+      case 'end':
+        E.finish(s)
+        break
+      case 'reset': {
+        E.resetGame(s)
+        this.reactLog.clear()
+        for (const p of this.ctx.getWebSockets('player')) p.close(4001, '遊戲已重置，請重新加入')
+        break
+      }
+      case 'setStatus':
+        r = E.setStatus(s, a.playerId, a.status)
+        break
+      case 'mute': {
+        const p = s.players[a.playerId]
+        if (p) p.muted = !!a.muted
+        else r = { ok: false, error: '找不到玩家' }
+        break
+      }
+      case 'kick': {
+        if (!s.players[a.playerId]) {
+          r = { ok: false, error: '找不到玩家' }
+          break
+        }
+        delete s.players[a.playerId]
+        for (const p of this.ctx.getWebSockets(`p:${a.playerId}`)) p.close(4001, '你已被主持人移出遊戲')
+        break
+      }
+      case 'settings': {
+        const st = a.settings ?? {}
+        const int = (v: unknown, d: number) => (Number.isFinite(Number(v)) ? Math.max(0, Math.round(Number(v))) : d)
+        if (st.targetMin !== undefined) s.settings.targetMin = int(st.targetMin, s.settings.targetMin)
+        if (st.targetMax !== undefined) s.settings.targetMax = int(st.targetMax, s.settings.targetMax)
+        if (st.reactions !== undefined) s.settings.reactions = !!st.reactions
+        break
+      }
+      case 'saveBank': {
+        if (s.phase !== 'lobby' && s.phase !== 'finished') {
+          r = { ok: false, error: '只能在大廳或結算時修改題庫' }
+          break
+        }
+        const err = E.validateBank(a.bank, s.vips)
+        if (err) {
+          r = { ok: false, error: err }
+          break
+        }
+        s.bank = { rounds: a.bank.rounds, questions: a.bank.questions }
+        all = true
+        break
+      }
+      case 'saveVips': {
+        const next: Record<string, Vip> = {}
+        for (const v of a.vips ?? []) {
+          const name = String(v.name ?? '').trim()
+          if (!name) continue
+          const id = v.id && s.vips[v.id] ? v.id : E.randomId(6)
+          next[id] = { id, name, token: s.vips[id]?.token ?? E.randomId(24), photo: v.photo ?? s.vips[id]?.photo ?? null }
+        }
+        const used = s.bank.questions.find((q) => q.type === 'C' && q.vipId && !next[q.vipId])
+        if (used) {
+          r = { ok: false, error: `題目「${used.text}」還在使用要刪除的指定人物` }
+          break
+        }
+        for (const id of Object.keys(s.vips)) {
+          if (!next[id]) for (const v of this.ctx.getWebSockets(`v:${id}`)) v.close(4001, '你已不是指定人物')
+        }
+        s.vips = next
+        all = true
+        break
+      }
+      case 'regenVipToken': {
+        const v = s.vips[a.vipId]
+        if (!v) {
+          r = { ok: false, error: '找不到指定人物' }
+          break
+        }
+        v.token = E.randomId(24)
+        for (const old of this.ctx.getWebSockets(`v:${v.id}`)) old.close(4001, '連結已更新，請掃描新的 QR Code')
+        all = true
+        break
+      }
+    }
+    if (!r.ok) {
+      this.send(ws, { t: 'error', message: r.error })
+      return
+    }
+    this.commit(all)
+  }
+
+  // ---------- 傳送 ----------
+
+  private online() {
+    const players = new Set<string>()
+    const vips = new Set<string>()
+    let screens = 0
+    for (const ws of this.ctx.getWebSockets()) {
+      const att = ws.deserializeAttachment() as Att | null
+      if (!att) continue
+      if (att.role === 'player') players.add(att.id)
+      else if (att.role === 'vip') vips.add(att.id)
+      else if (att.role === 'screen') screens++
+    }
+    return { players, vips, screens }
+  }
+
+  private buildMessage(att: Att, pub: { full: string; lite: string }, adminJson: () => string): string {
+    if (att.role === 'player') return `{"t":"state","pub":${pub.lite},"me":${JSON.stringify(playerMe(this.s, att.id))}}`
+    if (att.role === 'vip') return `{"t":"state","pub":${pub.lite},"me":${JSON.stringify(vipMe(this.s, att.id))}}`
+    if (att.role === 'admin') return `{"t":"state","pub":${pub.full},"admin":${adminJson()}}`
+    return `{"t":"state","pub":${pub.full}}`
+  }
+
+  /** 手機不需要完整玩家名單，只有投影幕與主持人需要 */
+  private pubJsons(): { full: string; lite: string } {
+    const pub = publicState(this.s, Date.now())
+    const full = JSON.stringify(pub)
+    const lite = JSON.stringify({ ...pub, players: [] })
+    return { full, lite }
+  }
+
+  private broadcastSoon(): void {
+    if (this.broadcastTimer) return
+    this.broadcastTimer = setTimeout(() => {
+      this.broadcastTimer = null
+      this.broadcast()
+    }, 300)
+  }
+
+  private broadcast(): void {
+    if (this.broadcastTimer) {
+      clearTimeout(this.broadcastTimer)
+      this.broadcastTimer = null
+    }
+    const pub = this.pubJsons()
+    let adminCache: string | null = null
+    const adminJson = () => (adminCache ??= JSON.stringify(adminExtra(this.s, this.online())))
+    for (const ws of this.ctx.getWebSockets()) {
+      const att = ws.deserializeAttachment() as Att | null
+      if (att) this.sendRaw(ws, this.buildMessage(att, pub, adminJson))
+    }
+  }
+
+  /** 連線狀態變化（上線、離線）只需要通知主持人；合併在 0.5 秒內一次送出 */
+  private broadcastAdmins(): void {
+    if (this.adminTimer) return
+    this.adminTimer = setTimeout(() => {
+      this.adminTimer = null
+      this.sendAdmins()
+    }, 500)
+  }
+
+  private sendAdmins(): void {
+    const admins = this.ctx.getWebSockets('admin')
+    if (!admins.length) return
+    const pubJson = this.pubJsons().full
+    const adminJson = JSON.stringify(adminExtra(this.s, this.online()))
+    for (const ws of admins) this.sendRaw(ws, `{"t":"state","pub":${pubJson},"admin":${adminJson}}`)
+  }
+
+  private sendState(ws: WebSocket, att: Att): void {
+    this.sendRaw(ws, this.buildMessage(att, this.pubJsons(), () => JSON.stringify(adminExtra(this.s, this.online()))))
+  }
+
+  private send(ws: WebSocket, msg: ServerMsg): void {
+    this.sendRaw(ws, JSON.stringify(msg))
+  }
+
+  private sendRaw(ws: WebSocket, data: string): void {
+    try {
+      ws.send(data)
+    } catch {
+      // 連線已關閉，忽略
+    }
+  }
+}
