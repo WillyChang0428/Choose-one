@@ -26,6 +26,9 @@ export default defineNuxtConfig({
     plugins: [tailwindcss()],
   },
   nitro: {
+    // 固定輸出純靜態檔案。否則在 Cloudflare 的打包環境中，Nitro 會自動改用 cloudflare 模式，
+    // 產生自己的部署設定，蓋掉 wrangler.jsonc（Worker 入口與 Durable Object 就會失效）。
+    preset: 'static',
     // 開發時把 API 轉給 `wrangler dev`（port 8787）。
     // Nuxt 開發伺服器不會轉送 WebSocket，所以開發時前端直接連 8787（見 useGame.ts）。
     devProxy: {
