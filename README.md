@@ -65,16 +65,33 @@ ADMIN_PASSWORD=admin npm run loadtest -- http://localhost:8787 80
 
 ## 部署到 Cloudflare
 
-1. 註冊 Cloudflare 帳號，並升級 Workers 付費方案（US$5／月）。
-2. 在 Cloudflare 後台 **Workers & Pages → Create → Import a repository** 連結這個 GitHub repo：
+試玩用免費方案就夠；正式活動前再升級 Workers 付費方案（US$5／月）。
+
+### 方法一：Cloudflare 後台連結 GitHub（推薦，之後推送會自動部署）
+
+1. 登入 Cloudflare，進入 **Workers & Pages → Create → Import a repository**，選這個 GitHub repo。
+2. 設定：
+   - Project name：`choose-one`（要和 `wrangler.jsonc` 的 `name` 一樣）
    - Build command：`npm run build`
    - Deploy command：`npx wrangler deploy`
-3. 部署完成後，在 Worker 的 **Settings → Variables and Secrets** 新增 Secret：`ADMIN_PASSWORD`（主持人密碼）。
-4. 網址會是 `https://choose-one.<你的帳號>.workers.dev`。
+   - 要部署的分支：開發期間選 `claude/youthful-feynman-awc41t`（Settings → Build → Branch control 的 Production branch）；合併到 `main` 後再改回 `main`。
+     預覽網址不支援 Durable Object，所以要用「正式」分支部署。
+3. 第一次部署完成後，到 Worker 的 **Settings → Variables and Secrets** 新增 **Secret**：`ADMIN_PASSWORD`（主持人密碼）。
+4. 網址會是 `https://choose-one.<你的帳號子網域>.workers.dev`。
 
-之後推上 `main` 就會自動部署。**活動前一天（1/14）之後不要再推送。**
+Node.js 版本由 `.node-version` 指定為 22。
 
-也可以在本機直接部署：
+### 方法二：在自己的電腦部署
+
+需要 Node.js 22 以上與 git。
+
+```bash
+git clone -b claude/youthful-feynman-awc41t https://github.com/WillyChang0428/Choose-one.git
+```
+
+```bash
+cd Choose-one && npm install
+```
 
 ```bash
 npx wrangler login
@@ -87,6 +104,15 @@ npm run deploy
 ```bash
 npx wrangler secret put ADMIN_PASSWORD
 ```
+
+### 試玩檢查清單
+
+- 投影電腦開 `/screen`，點一下啟用音效，確認聲音從喇叭出來、音量合適。
+- 主持人用手機開 `/admin`，輸入密碼登入。
+- 找幾個人用**行動網路**掃 QR Code 加入，跑完一輪。
+- 測試鎖屏後再打開手機，看是否自動回到遊戲。
+
+**活動前一天（1/14）之後不要再推送或部署。**
 
 ## 活動當天流程
 
