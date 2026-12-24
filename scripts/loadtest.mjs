@@ -146,7 +146,7 @@ if (!summary) {
   process.exit(1)
 }
 log('🏁 結算：存活', summary.survivors.length, '人')
-const unexpected = stats.errors.filter((e) => !['已經作答過了', '現在不能作答', '時間到了', '目前不在關卡轉場'].includes(e))
+const unexpected = stats.errors.filter((e) => !['已經作答過了', '現在不能作答', '時間到了', '目前不在關卡轉場', '請按「開始遊戲」'].includes(e))
 console.log({
   玩家: N,
   收到訊息: stats.msgs,
