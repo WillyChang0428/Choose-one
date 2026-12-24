@@ -18,6 +18,10 @@ const CORE_KEYS = ['phase', 'qIndex', 'phaseEndsAt', 'answeringStartedAt', 'last
 const REACT_LIMIT = 3
 const REACT_WINDOW_MS = 1000
 
+interface StoredImage { type: string; data: ArrayBuffer; createdAt: number }
+const IMAGE_TYPES = ['image/webp', 'image/jpeg', 'image/png', 'image/gif']
+const IMAGE_MAX_BYTES = 1_500_000
+
 const json = (data: unknown, status = 200) =>
   new Response(JSON.stringify(data), { status, headers: { 'content-type': 'application/json; charset=utf-8' } })
 
@@ -98,7 +102,45 @@ export class GameRoom extends DurableObject<Env> {
       return json({ id: r.player.id, token: r.player.token, name: r.player.name })
     }
     if (url.pathname === '/api/health') return json({ ok: true, phase: this.s.phase, players: Object.keys(this.s.players).length })
+    if (url.pathname.startsWith('/img/') && request.method === 'GET') return this.serveImage(url.pathname.slice(5))
+    if (url.pathname === '/api/admin/image' && request.method === 'POST') return this.uploadImage(request)
     return json({ error: 'not found' }, 404)
+  }
+
+  // ---------- 圖片 ----------
+
+  private async serveImage(id: string): Promise<Response> {
+    if (!/^[a-z0-9]{6,32}$/.test(id)) return json({ error: 'not found' }, 404)
+    const img = await this.ctx.storage.get<StoredImage>(`img:${id}`)
+    if (!img) return json({ error: 'not found' }, 404)
+    return new Response(img.data, {
+      headers: { 'content-type': img.type, 'cache-control': 'public, max-age=31536000, immutable' },
+    })
+  }
+
+  private async uploadImage(request: Request): Promise<Response> {
+    const pw = this.env.ADMIN_PASSWORD
+    if (!pw || request.headers.get('x-admin-key') !== pw) return json({ error: '密碼錯誤' }, 403)
+    const type = (request.headers.get('content-type') ?? '').split(';')[0]!.trim()
+    if (!IMAGE_TYPES.includes(type)) return json({ error: '只支援 WebP、JPEG、PNG、GIF 圖片' }, 415)
+    const data = await request.arrayBuffer()
+    if (data.byteLength === 0) return json({ error: '檔案是空的' }, 400)
+    if (data.byteLength > IMAGE_MAX_BYTES) return json({ error: '圖片太大（上限 1.5 MB）' }, 413)
+    const id = E.randomId(16)
+    await this.ctx.storage.put(`img:${id}`, { type, data, createdAt: Date.now() } satisfies StoredImage)
+    return json({ url: `/img/${id}` })
+  }
+
+  /** 刪除沒有被題庫或指定人物使用、且上傳超過 1 小時的圖片（剛上傳還沒存檔的不刪） */
+  private async cleanupImages(): Promise<void> {
+    const used = E.referencedImages(this.s.bank, this.s.vips)
+    const all = await this.ctx.storage.list<StoredImage>({ prefix: 'img:' })
+    const stale: string[] = []
+    const cutoff = Date.now() - 60 * 60 * 1000
+    for (const [key, img] of all) {
+      if (!used.has(key.slice(4)) && img.createdAt < cutoff) stale.push(key)
+    }
+    if (stale.length) await this.ctx.storage.delete(stale)
   }
 
   private upgrade(request: Request, url: URL): Response {
@@ -314,7 +356,7 @@ export class GameRoom extends DurableObject<Env> {
           const name = String(v.name ?? '').trim()
           if (!name) continue
           const id = v.id && s.vips[v.id] ? v.id : E.randomId(6)
-          next[id] = { id, name, token: s.vips[id]?.token ?? E.randomId(24), photo: v.photo ?? s.vips[id]?.photo ?? null }
+          next[id] = { id, name, token: s.vips[id]?.token ?? E.randomId(24), photo: v.photo === null ? null : v.photo && E.isImageUrl(v.photo) ? v.photo : s.vips[id]?.photo ?? null }
         }
         const used = s.bank.questions.find((q) => q.type === 'C' && q.vipId && !next[q.vipId])
         if (used) {
@@ -345,6 +387,9 @@ export class GameRoom extends DurableObject<Env> {
       return
     }
     this.commit(all)
+    if (a.action === 'saveBank' || a.action === 'saveVips') {
+      this.ctx.waitUntil(this.cleanupImages().catch((e) => console.error('cleanup failed', e)))
+    }
   }
 
   // ---------- 傳送 ----------

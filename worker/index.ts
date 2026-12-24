@@ -11,7 +11,7 @@ export interface Env {
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url)
-    if (url.pathname === '/ws' || url.pathname.startsWith('/api/')) {
+    if (url.pathname === '/ws' || url.pathname.startsWith('/api/') || url.pathname.startsWith('/img/')) {
       const stub = env.GAME.get(env.GAME.idFromName('main'))
       return stub.fetch(request)
     }

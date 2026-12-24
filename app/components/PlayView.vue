@@ -83,12 +83,15 @@ const rootClass = computed(() => {
   if (showOut.value) return 'bg-out'
   return 'bg-cream'
 })
+// 作答時整個畫面固定一頁高，圖片自動縮小，選項不會被擠到畫面外
+const fitScreen = computed(() => (phase.value === 'answering' || phase.value === 'judging') && !!q.value && !canReact.value)
 const urgent = computed(() => phase.value === 'answering' && remaining.value <= 5 && !locked.value && !isOut.value)
 </script>
 
 <template>
   <div
-    class="flex min-h-dvh flex-col gap-4 px-5 pb-6 transition-colors duration-500" :class="[rootClass, { 'animate-urgent': urgent }]"
+    class="flex flex-col gap-4 px-5 pb-6 transition-colors duration-500"
+    :class="[rootClass, { 'animate-urgent': urgent }, fitScreen ? 'h-dvh' : 'min-h-dvh']"
     style="padding-top: max(env(safe-area-inset-top), 20px)"
   >
     <!-- 頂部 -->
@@ -106,7 +109,7 @@ const urgent = computed(() => phase.value === 'answering' && remaining.value <= 
       <span v-else-if="pub" class="text-ink-3">{{ pub.playerCount }} 人已加入</span>
     </header>
 
-    <main class="flex flex-1 flex-col">
+    <main class="flex min-h-0 flex-1 flex-col">
       <!-- 大廳 -->
       <section v-if="phase === 'lobby'" class="flex flex-1 flex-col items-center justify-center gap-3 text-center">
         <span class="pl-[0.5em] text-[15px] font-bold tracking-[0.5em] text-opt-a-deep">2027 尾牙</span>
@@ -133,7 +136,7 @@ const urgent = computed(() => phase.value === 'answering' && remaining.value <= 
       </section>
 
       <!-- 作答／等待判定 -->
-      <section v-else-if="(phase === 'answering' || phase === 'judging') && q" class="flex flex-1 flex-col gap-4">
+      <section v-else-if="(phase === 'answering' || phase === 'judging') && q" class="flex min-h-0 flex-1 flex-col gap-4">
         <div class="flex items-center justify-between gap-3">
           <span class="flex items-center gap-1.5 rounded-full bg-ink px-3 py-1.5 text-[13px] font-bold text-cream">
             <Icon v-if="q.type === 'C'" name="crown" :size="16" :stroke="2.6" class="text-opt-b" />{{ rule }}
@@ -141,16 +144,17 @@ const urgent = computed(() => phase.value === 'answering' && remaining.value <= 
           <CountdownRing v-if="phase === 'answering'" :remaining="remaining" :total="q.seconds" :size="72" />
         </div>
         <h2 class="text-[28px] leading-snug font-black">{{ q.text }}</h2>
-        <img v-if="q.image" :src="q.image" class="max-h-44 w-full rounded-[20px] object-contain" alt="">
+        <img v-if="q.image" :src="q.image" class="min-h-0 w-full flex-1 rounded-[20px] object-contain" :class="isOut ? 'max-h-28' : 'max-h-44'" alt="">
         <p v-if="isOut" class="text-sm text-ink-3">你已被淘汰，作答只算統計，不影響結果</p>
         <p v-if="isVip && q.type === 'C'" class="text-sm font-bold text-opt-a-deep">這題大家要猜你的選擇！</p>
 
         <div class="mt-auto flex flex-col gap-3.5">
           <button
             v-for="c in (['A', 'B'] as const)" :key="c" type="button"
-            class="relative flex min-h-[150px] flex-col items-start justify-between rounded-[28px] px-5 py-[18px] text-left text-white transition duration-200"
+            class="relative flex flex-col items-start justify-between rounded-[28px] px-5 py-[18px] text-left text-white transition duration-200"
             :class="[
               c === 'A' ? 'bg-opt-a' : 'bg-opt-b',
+              q.image || q.imageA || q.imageB ? 'min-h-[112px] gap-2' : 'min-h-[150px]',
               chosen === c ? 'scale-[1.02] outline-4 outline-offset-2 outline-ink' : '',
               locked && chosen !== c ? 'scale-95 opacity-40' : '',
               !locked && phase === 'answering' ? 'active:scale-95' : '',

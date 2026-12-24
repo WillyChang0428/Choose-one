@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+  referencedImages,
   advance, answer, beginRound, createState, GRACE_MS, hostPick, join, judge, PREPARE_MS, skip, summarize, tick, undo,
   validateBank,
 } from '../shared/engine'
@@ -221,5 +222,23 @@ describe('validateBank', () => {
     expect(validateBank(bankOf({ type: 'C' }), VIPS)).toContain('指定人物')
     expect(validateBank(bankOf({ type: 'B' }), VIPS)).toContain('多數或少數')
     expect(validateBank(bankOf({ type: 'C', vipId: 'kevin' }), VIPS)).toBeNull()
+  })
+})
+
+describe('圖片', () => {
+  it('只接受本站上傳的圖片網址', () => {
+    expect(validateBank(bankOf({ image: '/img/abcdef123456' }), VIPS)).toBeNull()
+    expect(validateBank(bankOf({ image: 'https://evil.example/x.png' }), VIPS)).toContain('圖片網址')
+    expect(validateBank(bankOf({ imageA: 'javascript:alert(1)' }), VIPS)).toContain('圖片網址')
+  })
+
+  it('找出題庫與指定人物用到的圖片', () => {
+    const bank = bankOf({ image: '/img/aaaaaa111111', imageB: '/img/bbbbbb222222' })
+    const vips = { kevin: { ...VIPS.kevin!, photo: '/img/cccccc333333' } }
+    expect([...referencedImages(bank, vips)].sort()).toEqual(['aaaaaa111111', 'bbbbbb222222', 'cccccc333333'])
+  })
+
+  it('檢查關卡', () => {
+    expect(validateBank(bankOf({ roundId: 'nope' }), VIPS)).toContain('找不到所屬關卡')
   })
 })

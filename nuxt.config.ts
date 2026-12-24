@@ -33,6 +33,7 @@ export default defineNuxtConfig({
     // Nuxt 開發伺服器不會轉送 WebSocket，所以開發時前端直接連 8787（見 useGame.ts）。
     devProxy: {
       '/api': { target: 'http://localhost:8787/api', changeOrigin: true },
+      '/img': { target: 'http://localhost:8787/img', changeOrigin: true },
     },
   },
 })

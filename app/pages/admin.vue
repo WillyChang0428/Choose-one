@@ -55,10 +55,10 @@ const origin = ref('')
 onMounted(() => (origin.value = location.origin))
 
 // ---- 指定人物 ----
-const vipDraft = ref<{ id?: string; name: string }[]>([])
+const vipDraft = ref<{ id?: string; name: string; photo?: string | null }[]>([])
 const vipDirty = ref(false)
 watch(() => admin.value?.vips, (v) => {
-  if (!vipDirty.value && v) vipDraft.value = v.map((x) => ({ id: x.id, name: x.name }))
+  if (!vipDirty.value && v) vipDraft.value = v.map((x) => ({ id: x.id, name: x.name, photo: x.photo ?? null }))
 }, { immediate: true })
 function saveVips() {
   act({ action: 'saveVips', vips: vipDraft.value })
@@ -67,38 +67,10 @@ function saveVips() {
 const vipOnline = (id: string) => admin.value?.online.vips.includes(id)
 const vipToken = (id: string) => admin.value?.vips.find((v) => v.id === id)?.token
 
-// ---- 題庫（JSON） ----
-const bankText = ref('')
-const bankDirty = ref(false)
-const bankError = ref('')
-watch(() => admin.value?.bank, (b) => {
-  if (!bankDirty.value && b) bankText.value = JSON.stringify(b, null, 2)
-}, { immediate: true })
-function saveBank() {
-  bankError.value = ''
-  let bank: Bank
-  try {
-    bank = JSON.parse(bankText.value)
-  } catch (e) {
-    bankError.value = `JSON 格式錯誤：${(e as Error).message}`
-    return
-  }
+// ---- 題庫 ----
+const canEditBank = computed(() => phase.value === 'lobby' || phase.value === 'finished')
+function saveBank(bank: Bank) {
   act({ action: 'saveBank', bank })
-  bankDirty.value = false
-}
-function downloadBank() {
-  const blob = new Blob([bankText.value], { type: 'application/json' })
-  const a = document.createElement('a')
-  a.href = URL.createObjectURL(blob)
-  a.download = `choose-one-bank-${new Date().toISOString().slice(0, 10)}.json`
-  a.click()
-  URL.revokeObjectURL(a.href)
-}
-async function uploadBank(ev: Event) {
-  const file = (ev.target as HTMLInputElement).files?.[0]
-  if (!file) return
-  bankText.value = await file.text()
-  bankDirty.value = true
 }
 
 // ---- 設定 ----
@@ -219,6 +191,7 @@ const players = computed(() => admin.value?.players ?? [])
         <div v-for="(v, i) in vipDraft" :key="v.id ?? i" class="flex flex-wrap items-start gap-4 rounded-xl bg-ink/6 p-3">
           <div class="flex-1 space-y-2">
             <input v-model="v.name" class="w-full rounded-lg border border-ink/20 bg-transparent px-3 py-2" placeholder="顯示名稱" @input="vipDirty = true">
+            <ImageField v-model="v.photo" :admin-key="password ?? ''" label="照片（C 類公布時顯示在投影幕）" :max-side="600" size="sm" @update:model-value="vipDirty = true" />
             <p v-if="v.id" class="text-xs">
               <span :class="vipOnline(v.id) ? 'text-opt-a-deep font-bold' : 'text-ink-3'">● {{ vipOnline(v.id) ? '在線' : '離線' }}</span>
             </p>
@@ -231,26 +204,13 @@ const players = computed(() => admin.value?.players ?? [])
           <QrCode v-if="v.id && vipToken(v.id)" :value="`${origin}/vip/${vipToken(v.id)}`" :size="140" />
         </div>
         <div class="flex gap-2">
-          <button class="btn" @click="vipDraft.push({ name: '' }); vipDirty = true">＋ 新增指定人物</button>
+          <button class="btn" @click="vipDraft.push({ name: '', photo: null }); vipDirty = true">＋ 新增指定人物</button>
           <button class="btn-primary" :disabled="!vipDirty" @click="saveVips">儲存</button>
         </div>
       </div>
 
       <!-- 題庫 -->
-      <div v-else-if="tab === 'bank'" class="space-y-3">
-        <p class="text-ink-3">
-          目前用 JSON 編輯（表單編輯器與圖片上傳下一階段加入）。只能在大廳或結算時儲存。<br>
-          類型 A 需要 <code>correct</code>（"A"/"B"）；B 需要 <code>survive</code>（"majority"/"minority"）；C 需要 <code>vipId</code>（{{ admin.vips.map((v) => `${v.id} = ${v.name}`).join('、') }}）。
-        </p>
-        <textarea v-model="bankText" spellcheck="false" class="h-[28rem] w-full rounded-xl border border-ink/20 bg-white/60 p-3 font-mono text-xs" @input="bankDirty = true" />
-        <p v-if="bankError" class="text-opt-a-deep">{{ bankError }}</p>
-        <div class="flex flex-wrap gap-2">
-          <button class="btn-primary" :disabled="!bankDirty" @click="saveBank">儲存題庫</button>
-          <button class="btn" @click="bankDirty = false; bankText = JSON.stringify(admin.bank, null, 2)">還原</button>
-          <button class="btn" @click="downloadBank">匯出 JSON</button>
-          <label class="btn cursor-pointer">匯入 JSON<input type="file" accept="application/json" class="hidden" @change="uploadBank"></label>
-        </div>
-      </div>
+      <BankEditor v-else-if="tab === 'bank'" :bank="admin.bank" :vips="admin.vips" :editable="canEditBank" :admin-key="password ?? ''" @save="saveBank" />
 
       <!-- 設定 -->
       <div v-else class="space-y-4">

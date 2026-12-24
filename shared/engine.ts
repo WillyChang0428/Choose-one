@@ -418,6 +418,34 @@ export function validateBank(bank: Bank, vips: Record<string, Vip>): string | nu
     if (q.type === 'B' && q.survive !== 'majority' && q.survive !== 'minority') return `${label}：B 類需要設定多數或少數存活`
     if (q.type === 'C' && (!q.vipId || !vips[q.vipId])) return `${label}：C 類需要指定人物`
     if (!(q.seconds >= 5 && q.seconds <= 60)) return `${label}：作答秒數需介於 5～60`
+    for (const img of [q.image, q.imageA, q.imageB]) if (img && !isImageUrl(img)) return `${label}：圖片網址格式錯誤`
+    if (q.roundId && !bank.rounds.some((r) => r.id === q.roundId)) return `${label}：找不到所屬關卡`
+  }
+  const rids = new Set<string>()
+  for (const [i, r] of bank.rounds.entries()) {
+    if (!r.id || rids.has(r.id)) return `第 ${i + 1} 關：id 重複或空白`
+    rids.add(r.id)
+    if (!r.title?.trim()) return `第 ${i + 1} 關：缺少關卡名稱`
   }
   return null
+}
+
+/** 只接受本站上傳的圖片 */
+export function isImageUrl(u: string): boolean {
+  return /^\/img\/[a-z0-9]{6,32}$/.test(u)
+}
+
+/** 題庫與指定人物用到的圖片 id */
+export function referencedImages(bank: Bank, vips: Record<string, Vip>): Set<string> {
+  const used = new Set<string>()
+  const add = (u?: string | null) => {
+    if (u && isImageUrl(u)) used.add(u.slice(5))
+  }
+  for (const q of bank.questions) {
+    add(q.image)
+    add(q.imageA)
+    add(q.imageB)
+  }
+  for (const v of Object.values(vips)) add(v.photo)
+  return used
 }
