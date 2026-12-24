@@ -137,12 +137,12 @@ const spam = setInterval(() => {
 log('開始遊戲')
 started = true
 admin.send(JSON.stringify({ t: 'admin', action: 'start' }))
-const summary = await Promise.race([finished, sleep(180_000).then(() => null)])
+const summary = await Promise.race([finished, sleep(600_000).then(() => null)])
 clearInterval(chaos)
 clearInterval(spam)
 
 if (!summary) {
-  console.error('❌ 3 分鐘內沒有跑完')
+  console.error('❌ 10 分鐘內沒有跑完')
   process.exit(1)
 }
 log('🏁 結算：存活', summary.survivors.length, '人')

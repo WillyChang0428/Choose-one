@@ -63,6 +63,11 @@ npm run preview
 ADMIN_PASSWORD=admin npm run loadtest -- http://localhost:8787 80
 ```
 
+## 測試題庫
+
+`samples/test-bank.json` 有 30 題測試題（三關各 10 題），可在控制台「題庫」分頁按「匯入」，再按「儲存題庫」。
+第二關的 C 類題目以 id 為 `kevin` 的指定人物為準。
+
 ## 部署到 Cloudflare
 
 試玩用免費方案就夠；正式活動前再升級 Workers 付費方案（US$5／月）。

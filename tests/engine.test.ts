@@ -242,3 +242,13 @@ describe('圖片', () => {
     expect(validateBank(bankOf({ roundId: 'nope' }), VIPS)).toContain('找不到所屬關卡')
   })
 })
+
+describe('預設題庫', () => {
+  it('通過驗證，每關 10 題', async () => {
+    const { SEED_BANK, SEED_VIPS } = await import('../shared/seed')
+    const sample = (await import('../samples/test-bank.json')).default
+    expect(validateBank(SEED_BANK, SEED_VIPS)).toBeNull()
+    expect(validateBank(sample as unknown as Bank, SEED_VIPS)).toBeNull()
+    for (const r of SEED_BANK.rounds) expect(SEED_BANK.questions.filter((q) => q.roundId === r.id)).toHaveLength(10)
+  })
+})
