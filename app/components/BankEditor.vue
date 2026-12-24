@@ -1,6 +1,7 @@
 <script setup lang="ts">
 // 題庫表單編輯器：關卡、題目、圖片。存檔時由伺服器驗證。
 import type { Bank, Question, QuestionType, Round, Vip } from '~~/shared/types'
+import sampleBank from '~~/samples/test-bank.json'
 
 const props = defineProps<{ bank: Bank; vips: Vip[]; editable: boolean; adminKey: string }>()
 const emit = defineEmits<{ save: [bank: Bank] }>()
@@ -127,6 +128,16 @@ async function doImport(ev: Event) {
   }
 }
 
+// ---- 測試題庫 ----
+function loadSample() {
+  if (!confirm('載入 30 題測試題庫（三關各 10 題）？會取代目前畫面上的題庫，按「儲存題庫」後才會生效。')) return
+  const b = clone({ rounds: sampleBank.rounds, questions: sampleBank.questions } as Bank)
+  // 第二關以第一位指定人物為準（如果預設的 kevin 不存在）
+  const vipId = props.vips.some((v) => v.id === 'kevin') ? 'kevin' : props.vips[0]?.id
+  for (const q of b.questions) if (q.type === 'C') q.vipId = vipId
+  draft.value = b
+}
+
 // ---- 進階：直接編輯 JSON ----
 const showJson = ref(false)
 const jsonText = ref('')
@@ -158,6 +169,7 @@ function applyJson() {
       <span class="ml-auto flex gap-2">
         <button class="btn" :disabled="!!busy" @click="doExport">{{ busy === '匯出中…' ? busy : '匯出（含圖片）' }}</button>
         <label class="btn cursor-pointer">{{ busy === '匯入中…' ? busy : '匯入' }}<input type="file" accept="application/json" class="hidden" @change="doImport"></label>
+        <button class="btn" @click="loadSample">載入測試題庫（30 題）</button>
       </span>
     </div>
     <p v-if="!editable" class="rounded-xl bg-opt-a/15 p-3 text-opt-a-deep">遊戲進行中，可以先編輯，但要等回到大廳或結算時才能儲存。</p>
