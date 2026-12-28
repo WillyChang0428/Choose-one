@@ -25,10 +25,7 @@ const canReact = computed(() => {
   return phase.value === 'lobby' || phase.value === 'finished' || isOut.value
 })
 
-const prepareLeft = computed(() => {
-  const end = pub.value?.phaseEndsAt
-  return end ? Math.max(1, Math.ceil((end - serverNow.value) / 1000)) : 0
-})
+const prepareLeft = computed(() => Math.max(1, Math.ceil(phaseLeftMs(props.conn) / 1000)))
 
 const rule = computed(() => {
   if (!q.value) return ''
@@ -94,6 +91,10 @@ const urgent = computed(() => phase.value === 'answering' && remaining.value <= 
     :class="[rootClass, { 'animate-urgent': urgent }, fitScreen ? 'h-dvh' : 'min-h-dvh']"
     style="padding-top: max(env(safe-area-inset-top), 20px)"
   >
+    <div v-if="pub?.paused" class="fixed inset-x-0 top-0 z-40 flex items-center justify-center gap-2 bg-ink py-3 font-bold text-cream" role="status">
+      <span class="flex gap-1" aria-hidden="true"><span class="h-4 w-1.5 rounded-sm bg-cream" /><span class="h-4 w-1.5 rounded-sm bg-cream" /></span>
+      主持人暫停中，請稍候
+    </div>
     <!-- 頂部 -->
     <header class="flex items-center justify-between pt-2 text-sm">
       <span class="flex items-center gap-1 truncate font-bold">
@@ -159,7 +160,7 @@ const urgent = computed(() => phase.value === 'answering' && remaining.value <= 
               locked && chosen !== c ? 'scale-95 opacity-40' : '',
               !locked && phase === 'answering' ? 'active:scale-95' : '',
             ]"
-            :disabled="locked || phase !== 'answering'"
+            :disabled="locked || phase !== 'answering' || pub?.paused"
             @click="pick(c)"
           >
             <span class="grid size-12 place-items-center rounded-full bg-white font-num text-3xl" :class="c === 'A' ? 'text-opt-a-deep' : 'text-opt-b-deep'">{{ c }}</span>

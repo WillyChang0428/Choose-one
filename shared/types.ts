@@ -97,6 +97,12 @@ export interface Settings {
   bgm: boolean
   /** 音效開關 */
   sfx: boolean
+  /** 公布結果、關卡轉場後自動進行 */
+  autoAdvance: boolean
+  /** 公布結果停留秒數（之後自動下一題） */
+  revealSeconds: number
+  /** 關卡轉場停留秒數（之後自動出題） */
+  introSeconds: number
 }
 
 export interface GameState {
@@ -104,6 +110,15 @@ export interface GameState {
   qIndex: number
   phaseEndsAt: number | null
   answeringStartedAt: number | null
+  /** 自動進行的時間（公布結果、關卡轉場之後） */
+  autoAt: number | null
+  /** 主持人暫停中 */
+  paused: boolean
+  pausedAt: number | null
+  /** 暫停時剩下的準備／作答時間 */
+  pausedRemaining: number | null
+  /** 暫停時剩下的自動進行時間 */
+  pausedAuto: number | null
   /** 上一題實際出過的題目所屬關卡，用來判斷要不要播關卡轉場 */
   lastRoundId: string | null
   players: Record<string, Player>
@@ -166,6 +181,11 @@ export interface PublicState {
   phase: Phase
   now: number
   phaseEndsAt: number | null
+  paused: boolean
+  /** 暫停時凍結的剩餘毫秒數 */
+  pausedRemaining: number | null
+  /** 自動進入下一步的時間 */
+  autoAt: number | null
   question: PublicQuestion | null
   round: Round | null
   result: PublicResult | null
@@ -215,6 +235,8 @@ export type AdminAction =
   | { action: 'undo' }
   | { action: 'skip' }
   | { action: 'end' }
+  | { action: 'pause' }
+  | { action: 'resume' }
   | { action: 'reset' }
   | { action: 'setStatus'; playerId: string; status: 'alive' | 'out' }
   | { action: 'mute'; playerId: string; muted: boolean }

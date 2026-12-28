@@ -59,6 +59,7 @@ const admin = await open({ role: 'admin', token: PW }, (m, ws) => {
   }
 })
 admin.send(JSON.stringify({ t: 'admin', action: 'reset' }))
+admin.send(JSON.stringify({ t: 'admin', action: 'settings', settings: { autoAdvance: false } }))
 await sleep(500)
 const vipToken = adminState.admin.vips[0]?.token
 

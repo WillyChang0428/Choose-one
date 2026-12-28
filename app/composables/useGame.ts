@@ -153,11 +153,26 @@ export function useGame(params: () => Record<string, string> | null): GameConn {
 }
 
 /** 剩餘秒數（無條件進位） */
+/** 目前階段剩下的毫秒數（暫停時凍結） */
+export function phaseLeftMs(conn: GameConn): number {
+  const pub = conn.pub.value
+  if (!pub) return 0
+  if (pub.paused && pub.pausedRemaining != null) return pub.pausedRemaining
+  if (!pub.phaseEndsAt) return 0
+  return Math.max(0, pub.phaseEndsAt - conn.serverNow.value)
+}
+
+/** 剩餘秒數（無條件進位） */
 export function useCountdown(conn: GameConn) {
+  return computed(() => Math.ceil(phaseLeftMs(conn) / 1000))
+}
+
+/** 距離自動進入下一步的秒數；沒有排定時為 null */
+export function useAutoLeft(conn: GameConn) {
   return computed(() => {
-    const end = conn.pub.value?.phaseEndsAt
-    if (!end) return 0
-    return Math.max(0, Math.ceil((end - conn.serverNow.value) / 1000))
+    const at = conn.pub.value?.autoAt
+    if (!at || conn.pub.value?.paused) return null
+    return Math.max(0, Math.ceil((at - conn.serverNow.value) / 1000))
   })
 }
 

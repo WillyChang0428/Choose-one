@@ -8,6 +8,9 @@ const pwInput = ref('')
 const conn = useGame(() => (password.value ? { role: 'admin', token: password.value } : null))
 const { pub, admin, serverNow } = conn
 const remaining = useCountdown(conn)
+const autoLeft = useAutoLeft(conn)
+const paused = computed(() => !!pub.value?.paused)
+const canPause = computed(() => !['lobby', 'finished'].includes(phase.value))
 
 onMounted(() => {
   password.value = sessionStorage.getItem(PW_KEY)
@@ -118,6 +121,20 @@ const players = computed(() => admin.value?.players ?? [])
 
     <!-- 控制按鈕 -->
     <section class="space-y-3 rounded-2xl bg-card p-4">
+      <div v-if="canPause" class="flex flex-wrap items-center gap-3 rounded-xl p-3" :class="paused ? 'bg-ink text-cream' : 'bg-ink/6'">
+        <button
+          type="button" class="flex items-center gap-2 rounded-xl px-5 py-3 text-base font-black transition active:scale-95"
+          :class="paused ? 'bg-cream text-ink' : 'bg-ink text-cream'"
+          @click="act({ action: paused ? 'resume' : 'pause' })"
+        >
+          <template v-if="paused"><span aria-hidden="true" class="size-0 border-y-[8px] border-l-[13px] border-y-transparent border-l-ink" />繼續</template>
+          <template v-else><span aria-hidden="true" class="flex gap-1"><span class="h-4 w-1.5 rounded-sm bg-cream" /><span class="h-4 w-1.5 rounded-sm bg-cream" /></span>暫停</template>
+        </button>
+        <span v-if="paused" class="font-bold">已暫停：倒數與自動進行都停住了，玩家也不能作答</span>
+        <span v-else-if="autoLeft !== null">自動進行：<b class="text-opt-a-deep">{{ autoLeft }}</b> 秒後{{ phase === 'round_intro' ? '開始出題' : isLast ? '進入結算' : '進入下一題' }}</span>
+        <span v-else-if="phase === 'judging'" class="text-opt-a-deep">等待代選，選完會自動繼續</span>
+        <span v-else-if="!pub.settings.autoAdvance" class="text-ink-3">自動進行已關閉，請手動按下一題</span>
+      </div>
       <div class="flex flex-wrap gap-2">
         <button v-if="phase === 'lobby'" class="btn-primary" @click="act({ action: 'start' })">開始遊戲（{{ pub.playerCount }} 人）</button>
         <button v-if="phase === 'round_intro'" class="btn-primary" @click="act({ action: 'beginRound' })">開始本關</button>
@@ -225,6 +242,21 @@ const players = computed(() => admin.value?.players ?? [])
           <button class="btn-primary" @click="act({ action: 'settings', settings: { targetMin, targetMax } })">儲存</button>
         </div>
         <p class="text-ink-3">存活人數降到上限以下時，投影幕和控制台會提示可以進入實體活動。</p>
+        <div class="space-y-2 rounded-xl bg-ink/5 p-3">
+          <label class="flex items-center gap-2 font-bold">
+            <input type="checkbox" :checked="pub.settings.autoAdvance" @change="act({ action: 'settings', settings: { autoAdvance: ($event.target as HTMLInputElement).checked } })">
+            自動進行（公布結果後自動下一題、關卡轉場後自動出題）
+          </label>
+          <div class="flex flex-wrap items-center gap-3">
+            <label class="flex items-center gap-1.5">公布結果停留
+              <input type="number" min="3" max="60" :value="pub.settings.revealSeconds" class="w-16 rounded-lg border border-ink/20 bg-white/60 px-2 py-1" @change="act({ action: 'settings', settings: { revealSeconds: Number(($event.target as HTMLInputElement).value) } })">秒
+            </label>
+            <label class="flex items-center gap-1.5">關卡轉場停留
+              <input type="number" min="3" max="60" :value="pub.settings.introSeconds" class="w-16 rounded-lg border border-ink/20 bg-white/60 px-2 py-1" @change="act({ action: 'settings', settings: { introSeconds: Number(($event.target as HTMLInputElement).value) } })">秒
+            </label>
+          </div>
+          <p class="text-xs text-ink-3">隨時可以在控制台上方按「暫停」。手動按「下一題」或「開始本關」會立刻進行並解除暫停。</p>
+        </div>
         <label class="flex items-center gap-2">
           <input type="checkbox" :checked="pub.settings.reactions" @change="act({ action: 'settings', settings: { reactions: ($event.target as HTMLInputElement).checked } })">
           開放表情（被淘汰的玩家與指定人物可以送到投影幕）

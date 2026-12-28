@@ -9,6 +9,14 @@ const remaining = useCountdown(conn)
 const layer = ref<InstanceType<typeof ReactionLayer> | null>(null)
 conn.onReact((r) => layer.value?.add(r.emoji, r.name, r.vip))
 const sound = useScreenSound()
+const paused = computed(() => !!pub.value?.paused)
+// 自動進入下一步的進度條
+const autoFrac = computed(() => {
+  const p = pub.value
+  if (!p?.autoAt || p.paused) return null
+  const total = (p.phase === 'round_intro' ? p.settings.introSeconds : p.settings.revealSeconds) * 1000
+  return Math.max(0, Math.min(1, (p.autoAt - serverNow.value) / total))
+})
 
 // ---- 等比縮放 ----
 const scale = ref(1)
@@ -26,10 +34,7 @@ onBeforeUnmount(() => window.removeEventListener('resize', fit))
 const phase = computed(() => pub.value?.phase ?? 'lobby')
 const q = computed(() => pub.value?.question ?? null)
 const res = computed(() => pub.value?.result ?? null)
-const prepareLeft = computed(() => {
-  const end = pub.value?.phaseEndsAt
-  return end ? Math.max(1, Math.ceil((end - serverNow.value) / 1000)) : 0
-})
+const prepareLeft = computed(() => Math.max(1, Math.ceil(phaseLeftMs(conn) / 1000)))
 const rule = computed(() => {
   if (!q.value) return ''
   if (q.value.type === 'A') return '選出正確答案'
@@ -97,8 +102,12 @@ watch(phase, (p) => {
 // ---- 聲音 ----
 watch(() => pub.value?.settings, (s) => s && sound.setSettings({ volume: s.volume, bgm: s.bgm, sfx: s.sfx }), { immediate: true, deep: true })
 let finaleTimer: ReturnType<typeof setTimeout> | undefined
-watch([phase, () => sound.ready.value], ([p], [prev]) => {
+watch([phase, () => sound.ready.value, paused], ([p, , isPaused], [prev]) => {
   clearTimeout(finaleTimer)
+  if (isPaused) {
+    sound.playBgm(null)
+    return
+  }
   if (p !== 'reveal') clearRevealTimers()
   if (p === 'lobby' || p === 'standby') sound.playBgm('lobby')
   else if (p === 'round_intro') {
@@ -375,6 +384,20 @@ const bulbs = Array.from({ length: 40 }, (_, i) => i)
       </template>
 
       <span v-if="conn.status.value !== 'open'" class="absolute top-3 left-1/2 -translate-x-1/2 rounded-full bg-opt-a-deep px-4 py-1 text-lg text-white">連線中斷，重新連線中…</span>
+
+      <!-- 自動進行倒數 -->
+      <div v-if="autoFrac !== null" class="absolute inset-x-0 bottom-0 h-2 bg-ink/8" aria-hidden="true">
+        <div class="h-full bg-opt-a transition-[width] duration-100 ease-linear" :style="{ width: `${autoFrac * 100}%` }" />
+      </div>
+
+      <!-- 暫停 -->
+      <div v-if="paused" class="absolute inset-0 z-30 grid place-items-center bg-cream/75">
+        <div class="animate-pop flex flex-col items-center gap-4 rounded-[40px] bg-ink px-20 py-12 text-cream">
+          <span class="flex gap-4" aria-hidden="true"><span class="h-20 w-6 rounded-md bg-cream" /><span class="h-20 w-6 rounded-md bg-cream" /></span>
+          <span class="text-[64px] font-black">暫停中</span>
+          <span class="text-2xl">主持人暫停了遊戲，請稍候</span>
+        </div>
+      </div>
     </div>
 
     <!-- 啟用音效：瀏覽器規定要先點一下才能播放聲音 -->

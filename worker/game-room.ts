@@ -12,7 +12,10 @@ import type { Env } from './index'
 type Role = 'player' | 'vip' | 'screen' | 'admin'
 interface Att { role: Role; id: string }
 
-const CORE_KEYS = ['phase', 'qIndex', 'phaseEndsAt', 'answeringStartedAt', 'lastRoundId', 'results', 'vipAnswers', 'settings'] as const
+const CORE_KEYS = [
+  'phase', 'qIndex', 'phaseEndsAt', 'answeringStartedAt', 'lastRoundId', 'results', 'vipAnswers', 'settings',
+  'autoAt', 'paused', 'pausedAt', 'pausedRemaining', 'pausedAuto',
+] as const
 
 /** 表情：每人每秒最多 3 個 */
 const REACT_LIMIT = 3
@@ -290,7 +293,7 @@ export class GameRoom extends DurableObject<Env> {
         r = E.beginRound(s, now)
         break
       case 'pickVip':
-        r = E.hostPick(s, a.choice)
+        r = E.hostPick(s, a.choice, now)
         break
       case 'undo':
         r = E.undo(s)
@@ -300,6 +303,12 @@ export class GameRoom extends DurableObject<Env> {
         break
       case 'end':
         E.finish(s)
+        break
+      case 'pause':
+        r = E.pause(s, now)
+        break
+      case 'resume':
+        r = E.resume(s, now)
         break
       case 'reset': {
         E.resetGame(s)
@@ -334,6 +343,10 @@ export class GameRoom extends DurableObject<Env> {
         if (st.volume !== undefined) s.settings.volume = Math.min(100, int(st.volume, s.settings.volume))
         if (st.bgm !== undefined) s.settings.bgm = !!st.bgm
         if (st.sfx !== undefined) s.settings.sfx = !!st.sfx
+        if (st.revealSeconds !== undefined) s.settings.revealSeconds = Math.min(60, Math.max(3, int(st.revealSeconds, s.settings.revealSeconds)))
+        if (st.introSeconds !== undefined) s.settings.introSeconds = Math.min(60, Math.max(3, int(st.introSeconds, s.settings.introSeconds)))
+        if (st.autoAdvance !== undefined) s.settings.autoAdvance = !!st.autoAdvance
+        E.rescheduleAuto(s, now)
         break
       }
       case 'saveBank': {

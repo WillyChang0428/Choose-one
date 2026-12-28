@@ -10,7 +10,10 @@ export const PREPARE_MS = 3000
 export const GRACE_MS = 600
 export const NAME_MAX = 12
 
-export const DEFAULT_SETTINGS: Settings = { targetMin: 10, targetMax: 20, reactions: true, volume: 70, bgm: true, sfx: true }
+export const DEFAULT_SETTINGS: Settings = {
+  targetMin: 10, targetMax: 20, reactions: true, volume: 70, bgm: true, sfx: true,
+  autoAdvance: true, revealSeconds: 8, introSeconds: 6,
+}
 
 export function randomId(len = 10): string {
   const chars = 'abcdefghijkmnpqrstuvwxyz23456789'
@@ -27,6 +30,11 @@ export function createState(bank: Bank, vips: Record<string, Vip>, settings: Set
     qIndex: -1,
     phaseEndsAt: null,
     answeringStartedAt: null,
+    autoAt: null,
+    paused: false,
+    pausedAt: null,
+    pausedRemaining: null,
+    pausedAuto: null,
     lastRoundId: null,
     players: {},
     answers: {},
@@ -82,6 +90,7 @@ const OK: StepResult = { ok: true }
 export function advance(s: GameState, now: number): StepResult {
   if (!['lobby', 'reveal', 'standby'].includes(s.phase)) return fail('目前無法進入下一題')
   if (s.phase === 'lobby' && Object.keys(s.players).length === 0) return fail('還沒有玩家加入')
+  clearPauseAndAuto(s)
   const next = s.qIndex + 1
   if (next >= s.bank.questions.length) {
     finish(s)
@@ -92,6 +101,7 @@ export function advance(s: GameState, now: number): StepResult {
   if (q.roundId !== s.lastRoundId && s.bank.rounds.some((r) => r.id === q.roundId)) {
     s.phase = 'round_intro'
     s.phaseEndsAt = null
+    scheduleAuto(s, now, s.settings.introSeconds)
     return OK
   }
   startPrepare(s, now)
@@ -100,7 +110,67 @@ export function advance(s: GameState, now: number): StepResult {
 
 export function beginRound(s: GameState, now: number): StepResult {
   if (s.phase !== 'round_intro') return fail('目前不在關卡轉場')
+  clearPauseAndAuto(s)
   startPrepare(s, now)
+  return OK
+}
+
+// ---------- 自動進行與暫停 ----------
+
+function scheduleAuto(s: GameState, now: number, seconds: number): void {
+  s.autoAt = s.settings.autoAdvance && !s.paused ? now + seconds * 1000 : null
+}
+
+/** 主持人手動操作時，取消暫停與排定的自動進行 */
+function clearPauseAndAuto(s: GameState): void {
+  s.autoAt = null
+  s.paused = false
+  s.pausedAt = null
+  s.pausedRemaining = null
+  s.pausedAuto = null
+}
+
+/** 自動進行設定變更時，重新排定 */
+export function rescheduleAuto(s: GameState, now: number): void {
+  if (s.paused) return
+  if (!s.settings.autoAdvance) s.autoAt = null
+  else if (s.autoAt === null && s.phase === 'reveal') scheduleAuto(s, now, s.settings.revealSeconds)
+  else if (s.autoAt === null && s.phase === 'round_intro') scheduleAuto(s, now, s.settings.introSeconds)
+}
+
+export function pause(s: GameState, now: number): StepResult {
+  if (s.paused) return fail('已經暫停了')
+  if (s.phase === 'lobby' || s.phase === 'finished') return fail('目前不需要暫停')
+  s.paused = true
+  s.pausedAt = now
+  if ((s.phase === 'prepare' || s.phase === 'answering') && s.phaseEndsAt !== null) {
+    s.pausedRemaining = Math.max(0, s.phaseEndsAt - now)
+    s.phaseEndsAt = null
+  }
+  if (s.autoAt !== null) {
+    s.pausedAuto = Math.max(0, s.autoAt - now)
+    s.autoAt = null
+  }
+  return OK
+}
+
+export function resume(s: GameState, now: number): StepResult {
+  if (!s.paused) return fail('目前沒有暫停')
+  if (s.pausedRemaining !== null) {
+    s.phaseEndsAt = now + s.pausedRemaining
+    // 作答時間要扣掉暫停的時間，作答秒數才公平
+    if (s.phase === 'answering' && s.answeringStartedAt !== null && s.pausedAt !== null) {
+      s.answeringStartedAt += now - s.pausedAt
+    }
+  }
+  const auto = s.pausedAuto
+  s.paused = false
+  s.pausedAt = null
+  s.pausedRemaining = null
+  s.pausedAuto = null
+  // 繼續後至少留 2 秒，讓大家看清楚
+  if (auto !== null && s.settings.autoAdvance) s.autoAt = now + Math.max(auto, 2000)
+  else rescheduleAuto(s, now)
   return OK
 }
 
@@ -117,6 +187,13 @@ function startPrepare(s: GameState, now: number): void {
 
 /** 依時間推進：準備 → 作答 → 截止。回傳狀態是否改變 */
 export function tick(s: GameState, now: number): boolean {
+  if (s.paused) return false
+  if (s.autoAt !== null && now >= s.autoAt) {
+    s.autoAt = null
+    if (s.phase === 'reveal') advance(s, now)
+    else if (s.phase === 'round_intro') beginRound(s, now)
+    return true
+  }
   if (s.phase === 'prepare' && s.phaseEndsAt !== null && now >= s.phaseEndsAt) {
     const q = currentQuestion(s)!
     s.phase = 'answering'
@@ -127,7 +204,7 @@ export function tick(s: GameState, now: number): boolean {
     return true
   }
   if (s.phase === 'answering' && s.phaseEndsAt !== null && now >= s.phaseEndsAt + GRACE_MS) {
-    close(s)
+    close(s, now)
     return true
   }
   return false
@@ -135,6 +212,8 @@ export function tick(s: GameState, now: number): boolean {
 
 /** 下一次需要叫醒伺服器的時間 */
 export function nextWakeAt(s: GameState): number | null {
+  if (s.paused) return null
+  if (s.autoAt !== null) return s.autoAt
   if (s.phase === 'prepare' && s.phaseEndsAt) return s.phaseEndsAt
   if (s.phase === 'answering' && s.phaseEndsAt) return s.phaseEndsAt + GRACE_MS
   return null
@@ -148,6 +227,7 @@ export function answer(
   s: GameState, who: { kind: 'player' | 'vip'; id: string }, choice: Choice, now: number,
 ): AnswerResult {
   if (choice !== 'A' && choice !== 'B') return { ok: false, error: '無效的選項' }
+  if (s.paused) return { ok: false, error: '主持人暫停中，請稍候' }
   if (s.phase !== 'answering' || s.answeringStartedAt === null || s.phaseEndsAt === null) {
     return { ok: false, error: '現在不能作答' }
   }
@@ -166,7 +246,7 @@ export function answer(
     book[who.id] = { choice, ms, alive: true }
   }
   if (allRequiredAnswered(s)) {
-    close(s)
+    close(s, now)
     return { ok: true, closed: true }
   }
   return { ok: true, closed: false }
@@ -189,7 +269,7 @@ export function answeredCount(s: GameState): number {
 }
 
 /** 截止作答：C 類若指定人物沒作答，等主持人代選 */
-function close(s: GameState): void {
+function close(s: GameState, now: number): void {
   const q = currentQuestion(s)!
   s.phaseEndsAt = null
   if (q.type === 'C') {
@@ -198,16 +278,17 @@ function close(s: GameState): void {
       s.phase = 'judging'
       return
     }
-    reveal(s, vipAns.choice, false)
+    reveal(s, vipAns.choice, false, now)
     return
   }
-  reveal(s, null, false)
+  reveal(s, null, false, now)
 }
 
-export function hostPick(s: GameState, choice: Choice): StepResult {
+export function hostPick(s: GameState, choice: Choice, now: number): StepResult {
   if (s.phase !== 'judging') return fail('目前不需要代選')
   if (choice !== 'A' && choice !== 'B') return fail('無效的選項')
-  reveal(s, choice, true)
+  clearPauseAndAuto(s)
+  reveal(s, choice, true, now)
   return OK
 }
 
@@ -261,7 +342,7 @@ export function judge(
   return { outcome, winner, counts, eliminated, vipChoice: q.type === 'C' ? vipChoice : null }
 }
 
-function reveal(s: GameState, vipChoice: Choice | null, hostPicked: boolean): void {
+function reveal(s: GameState, vipChoice: Choice | null, hostPicked: boolean, now: number): void {
   const q = currentQuestion(s)!
   const alive = alivePlayers(s).map((p) => p.id)
   const res = judge(q, alive, s.answers[s.qIndex] ?? {}, vipChoice)
@@ -273,6 +354,7 @@ function reveal(s: GameState, vipChoice: Choice | null, hostPicked: boolean): vo
   s.results[s.qIndex] = { ...res, hostPicked }
   s.phase = 'reveal'
   s.phaseEndsAt = null
+  scheduleAuto(s, now, s.settings.revealSeconds)
 }
 
 // ---------- 主持人工具 ----------
@@ -280,6 +362,7 @@ function reveal(s: GameState, vipChoice: Choice | null, hostPicked: boolean): vo
 /** 撤銷本題：還原淘汰結果，下一次「下一題」會重出同一題 */
 export function undo(s: GameState): StepResult {
   if (!['reveal', 'judging', 'prepare', 'answering', 'round_intro'].includes(s.phase)) return fail('目前沒有可以撤銷的題目')
+  clearPauseAndAuto(s)
   const res = s.results[s.qIndex]
   if (res) {
     for (const id of res.eliminated) {
@@ -304,6 +387,7 @@ export function undo(s: GameState): StepResult {
 /** 跳過本題：不計結果，下一題接著出 */
 export function skip(s: GameState): StepResult {
   if (!['prepare', 'answering', 'judging', 'round_intro'].includes(s.phase)) return fail('目前沒有進行中的題目')
+  clearPauseAndAuto(s)
   delete s.answers[s.qIndex]
   delete s.vipAnswers[s.qIndex]
   s.results[s.qIndex] = {
@@ -316,6 +400,7 @@ export function skip(s: GameState): StepResult {
 }
 
 export function finish(s: GameState): void {
+  clearPauseAndAuto(s)
   s.phase = 'finished'
   s.phaseEndsAt = null
 }

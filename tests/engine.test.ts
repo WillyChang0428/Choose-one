@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+  pause, resume, nextWakeAt,
   referencedImages,
   advance, answer, beginRound, createState, GRACE_MS, hostPick, join, judge, PREPARE_MS, skip, summarize, tick, undo,
   validateBank,
@@ -146,7 +147,7 @@ describe('流程', () => {
     expect(s.phase).toBe('answering') // 指定人物還沒作答，不提早截止
     tick(s, t + 10_000 + GRACE_MS)
     expect(s.phase).toBe('judging')
-    expect(hostPick(s, 'B').ok).toBe(true)
+    expect(hostPick(s, 'B', t + 20_000).ok).toBe(true)
     expect(s.results[0]).toMatchObject({ winner: 'B', hostPicked: true })
     expect(s.players[ids[0]!]!.status).toBe('out')
   })
@@ -252,5 +253,75 @@ describe('預設題庫', () => {
     expect(validateBank(b2027 as unknown as Bank, SEED_VIPS)).toBeNull()
     expect(validateBank(test as unknown as Bank, SEED_VIPS)).toBeNull()
     expect(SEED_BANK.rounds).toHaveLength(4)
+  })
+})
+
+describe('自動進行與暫停', () => {
+  it('公布後自動下一題，關卡轉場後自動出題', () => {
+    const bank = bankOf({ correct: 'A' }, { correct: 'A', roundId: 'r2' })
+    bank.rounds.push({ id: 'r2', title: '第二關', description: '' })
+    const { s, ids } = setup(bank, ['a', 'b'])
+    advance(s, 0)
+    expect(s.phase).toBe('round_intro')
+    expect(s.autoAt).toBe(s.settings.introSeconds * 1000)
+    const introAt = s.autoAt!
+    tick(s, introAt)
+    expect(s.phase).toBe('prepare')
+    const t = introAt + PREPARE_MS
+    tick(s, t)
+    answer(s, { kind: 'player', id: ids[0]! }, 'A', t + 100)
+    answer(s, { kind: 'player', id: ids[1]! }, 'A', t + 200)
+    expect(s.phase).toBe('reveal')
+    expect(s.autoAt).toBe(t + 200 + s.settings.revealSeconds * 1000)
+    expect(nextWakeAt(s)).toBe(s.autoAt)
+    tick(s, s.autoAt!)
+    expect(s.phase).toBe('round_intro') // 換到第二關
+    expect(s.qIndex).toBe(1)
+  })
+
+  it('關閉自動進行時不排定', () => {
+    const { s, ids } = setup(bankOf({ correct: 'A' }, {}), ['a'])
+    s.settings.autoAdvance = false
+    const t = toAnswering(s)
+    answer(s, { kind: 'player', id: ids[0]! }, 'A', t)
+    expect(s.phase).toBe('reveal')
+    expect(s.autoAt).toBeNull()
+  })
+
+  it('作答中暫停：倒數凍結、不能作答；繼續後補回時間且作答秒數不含暫停', () => {
+    const { s, ids } = setup(bankOf({ correct: 'A', seconds: 15 }, {}), ['a', 'b'])
+    const t = toAnswering(s)
+    expect(pause(s, t + 5000).ok).toBe(true)
+    expect(s.pausedRemaining).toBe(10_000)
+    expect(s.phaseEndsAt).toBeNull()
+    expect(answer(s, { kind: 'player', id: ids[0]! }, 'A', t + 6000)).toMatchObject({ ok: false })
+    expect(tick(s, t + 100_000)).toBe(false) // 暫停時不會截止
+    expect(resume(s, t + 65_000).ok).toBe(true)
+    expect(s.phaseEndsAt).toBe(t + 75_000)
+    answer(s, { kind: 'player', id: ids[0]! }, 'A', t + 66_000)
+    expect(s.answers[0]![ids[0]!]!.ms).toBe(6000) // 5 秒 + 暫停後的 1 秒
+  })
+
+  it('公布時暫停會停住自動下一題，繼續後再排定', () => {
+    const { s, ids } = setup(bankOf({ correct: 'A' }, {}), ['a'])
+    const t = toAnswering(s)
+    answer(s, { kind: 'player', id: ids[0]! }, 'A', t)
+    const due = s.autoAt!
+    pause(s, t + 1000)
+    expect(s.autoAt).toBeNull()
+    expect(tick(s, due + 10_000)).toBe(false)
+    expect(s.phase).toBe('reveal')
+    resume(s, t + 50_000)
+    expect(s.autoAt).toBe(t + 50_000 + (due - (t + 1000)))
+  })
+
+  it('主持人手動下一題會解除暫停', () => {
+    const { s, ids } = setup(bankOf({ correct: 'A' }, {}), ['a'])
+    const t = toAnswering(s)
+    answer(s, { kind: 'player', id: ids[0]! }, 'A', t)
+    pause(s, t)
+    advance(s, t + 1000)
+    expect(s.paused).toBe(false)
+    expect(s.phase).toBe('prepare')
   })
 })
