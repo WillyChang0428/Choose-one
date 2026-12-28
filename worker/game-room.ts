@@ -4,9 +4,9 @@
 import { DurableObject } from 'cloudflare:workers'
 import * as E from '../shared/engine'
 import { SEED_BANK, SEED_VIPS } from '../shared/seed'
-import type { AdminAction, ClientMsg, GameState, ServerMsg, Vip } from '../shared/types'
+import type { AdminAction, ClientMsg, GameState, RankEntry, ServerMsg, Vip } from '../shared/types'
 import { EMOJIS } from '../shared/types'
-import { adminExtra, playerMe, publicState, vipMe } from '../shared/views'
+import { adminExtra, playerMe, publicState, rankMap, vipMe } from '../shared/views'
 import type { Env } from './index'
 
 type Role = 'player' | 'vip' | 'screen' | 'admin'
@@ -21,6 +21,7 @@ const CORE_KEYS = [
 const REACT_LIMIT = 3
 const REACT_WINDOW_MS = 1000
 
+interface PubBundle { full: string; lite: string; ranks: Map<string, RankEntry> }
 interface StoredImage { type: string; data: ArrayBuffer; createdAt: number }
 const IMAGE_TYPES = ['image/webp', 'image/jpeg', 'image/png', 'image/gif']
 const IMAGE_MAX_BYTES = 1_500_000
@@ -56,6 +57,8 @@ export class GameRoom extends DurableObject<Env> {
     this.s = E.createState(bank, m.get('vips') ?? {})
     Object.assign(this.s, m.get('core') ?? {})
     this.s.settings = { ...E.DEFAULT_SETTINGS, ...this.s.settings }
+    // 舊版（淘汰制）的結果沒有 scorers，視為無效重來
+    for (const [k, r] of Object.entries(this.s.results)) if (!Array.isArray((r as { scorers?: unknown }).scorers)) delete this.s.results[Number(k)]
     this.s.players = m.get('players') ?? {}
     this.s.answers = m.get('answers') ?? {}
   }
@@ -255,9 +258,8 @@ export class GameRoom extends DurableObject<Env> {
     if (att.role === 'player') {
       const p = this.s.players[att.id]
       if (!p || p.muted) return
-      // 遊戲進行中只有被淘汰的人能送；大廳與結算時大家都能送
-      const open = this.s.phase === 'lobby' || this.s.phase === 'finished'
-      if (!open && p.status !== 'out') return
+      // 作答時段不開放，避免干擾；其他時候大家都能送
+      if (['prepare', 'answering', 'judging'].includes(this.s.phase)) return
       name = p.name
     } else if (att.role === 'vip') {
       const v = this.s.vips[att.id]
@@ -316,9 +318,6 @@ export class GameRoom extends DurableObject<Env> {
         for (const p of this.ctx.getWebSockets('player')) p.close(4001, '遊戲已重置，請重新加入')
         break
       }
-      case 'setStatus':
-        r = E.setStatus(s, a.playerId, a.status)
-        break
       case 'mute': {
         const p = s.players[a.playerId]
         if (p) p.muted = !!a.muted
@@ -337,8 +336,7 @@ export class GameRoom extends DurableObject<Env> {
       case 'settings': {
         const st = a.settings ?? {}
         const int = (v: unknown, d: number) => (Number.isFinite(Number(v)) ? Math.max(0, Math.round(Number(v))) : d)
-        if (st.targetMin !== undefined) s.settings.targetMin = int(st.targetMin, s.settings.targetMin)
-        if (st.targetMax !== undefined) s.settings.targetMax = int(st.targetMax, s.settings.targetMax)
+        if (st.prizeCount !== undefined) s.settings.prizeCount = Math.min(200, Math.max(1, int(st.prizeCount, s.settings.prizeCount)))
         if (st.reactions !== undefined) s.settings.reactions = !!st.reactions
         if (st.volume !== undefined) s.settings.volume = Math.min(100, int(st.volume, s.settings.volume))
         if (st.bgm !== undefined) s.settings.bgm = !!st.bgm
@@ -421,19 +419,20 @@ export class GameRoom extends DurableObject<Env> {
     return { players, vips, screens }
   }
 
-  private buildMessage(att: Att, pub: { full: string; lite: string }, adminJson: () => string): string {
-    if (att.role === 'player') return `{"t":"state","pub":${pub.lite},"me":${JSON.stringify(playerMe(this.s, att.id))}}`
+  private buildMessage(att: Att, pub: PubBundle, adminJson: () => string): string {
+    if (att.role === 'player') return `{"t":"state","pub":${pub.lite},"me":${JSON.stringify(playerMe(this.s, att.id, pub.ranks))}}`
     if (att.role === 'vip') return `{"t":"state","pub":${pub.lite},"me":${JSON.stringify(vipMe(this.s, att.id))}}`
     if (att.role === 'admin') return `{"t":"state","pub":${pub.full},"admin":${adminJson()}}`
     return `{"t":"state","pub":${pub.full}}`
   }
 
-  /** 手機不需要完整玩家名單，只有投影幕與主持人需要 */
-  private pubJsons(): { full: string; lite: string } {
-    const pub = publicState(this.s, Date.now())
+  /** 手機不需要完整玩家名單，只有投影幕與主持人需要；排名每次廣播只算一次 */
+  private pubJsons(): PubBundle {
+    const rank = E.ranking(this.s)
+    const pub = publicState(this.s, Date.now(), rank)
     const full = JSON.stringify(pub)
     const lite = JSON.stringify({ ...pub, players: [] })
-    return { full, lite }
+    return { full, lite, ranks: rankMap(rank) }
   }
 
   private broadcastSoon(): void {
@@ -451,7 +450,7 @@ export class GameRoom extends DurableObject<Env> {
     }
     const pub = this.pubJsons()
     let adminCache: string | null = null
-    const adminJson = () => (adminCache ??= JSON.stringify(adminExtra(this.s, this.online())))
+    const adminJson = () => (adminCache ??= JSON.stringify(adminExtra(this.s, this.online(), pub.ranks)))
     for (const ws of this.ctx.getWebSockets()) {
       const att = ws.deserializeAttachment() as Att | null
       if (att) this.sendRaw(ws, this.buildMessage(att, pub, adminJson))
@@ -470,13 +469,15 @@ export class GameRoom extends DurableObject<Env> {
   private sendAdmins(): void {
     const admins = this.ctx.getWebSockets('admin')
     if (!admins.length) return
-    const pubJson = this.pubJsons().full
-    const adminJson = JSON.stringify(adminExtra(this.s, this.online()))
+    const pub = this.pubJsons()
+    const pubJson = pub.full
+    const adminJson = JSON.stringify(adminExtra(this.s, this.online(), pub.ranks))
     for (const ws of admins) this.sendRaw(ws, `{"t":"state","pub":${pubJson},"admin":${adminJson}}`)
   }
 
   private sendState(ws: WebSocket, att: Att): void {
-    this.sendRaw(ws, this.buildMessage(att, this.pubJsons(), () => JSON.stringify(adminExtra(this.s, this.online()))))
+    const pub = this.pubJsons()
+    this.sendRaw(ws, this.buildMessage(att, pub, () => JSON.stringify(adminExtra(this.s, this.online(), pub.ranks))))
   }
 
   private send(ws: WebSocket, msg: ServerMsg): void {

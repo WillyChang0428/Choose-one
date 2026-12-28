@@ -38,8 +38,8 @@ const prepareLeft = computed(() => Math.max(1, Math.ceil(phaseLeftMs(conn) / 100
 const rule = computed(() => {
   if (!q.value) return ''
   if (q.value.type === 'A') return '選出正確答案'
-  if (q.value.type === 'B') return q.value.survive === 'minority' ? '少數存活：選人少的那邊' : '多數存活：選人多的那邊'
-  return `跟 ${q.value.vipName} 選一樣才能存活`
+  if (q.value.type === 'B') return q.value.survive === 'minority' ? '少數得分：選人少的那邊' : '多數得分：選人多的那邊'
+  return `跟 ${q.value.vipName} 選一樣才能得分`
 })
 const vipOfQ = computed(() => (q.value?.type === 'C' ? pub.value?.vips.find((v) => v.name === q.value?.vipName) ?? null : null))
 
@@ -75,11 +75,10 @@ const pct = (n: number) => {
 }
 const cardState = (c: 'A' | 'B') => {
   if (phase.value !== 'reveal' || revealStep.value < 2 || !res.value) return 'normal'
-  if (res.value.outcome === 'void') return 'off'
   if (!res.value.winner) return 'normal' // 平手
   return res.value.winner === c ? 'win' : 'off'
 }
-const eliminatedSet = computed(() => new Set(revealStep.value >= 2 ? res.value?.eliminated ?? [] : []))
+const prizeCount = computed(() => pub.value?.settings.prizeCount ?? 20)
 
 // ---- 結算 ----
 const fastest = computed(() => {
@@ -154,7 +153,7 @@ const bulbs = Array.from({ length: 40 }, (_, i) => i)
             <div class="flex flex-col items-center gap-2.5">
               <span class="pl-[0.6em] text-[22px] font-bold tracking-[0.6em] text-opt-a-deep">2027 尾牙</span>
               <h1 class="text-[112px] leading-none font-black whitespace-nowrap text-opt-a-deep">殘酷二選一</h1>
-              <p class="mt-1.5 text-2xl text-ink-2">選錯就淘汰・撐到最後的人上台</p>
+              <p class="mt-1.5 text-2xl text-ink-2">每題答對得 1 分・積分前 {{ prizeCount }} 名有獎</p>
             </div>
             <div class="rounded-3xl border-[6px] border-opt-b bg-white p-[18px]">
               <QrCode v-if="joinUrl" :value="joinUrl" :size="300" />
@@ -202,7 +201,7 @@ const bulbs = Array.from({ length: 40 }, (_, i) => i)
             <span class="text-ink-2">第</span><span class="font-num text-3xl text-opt-a-deep">{{ q.index + 1 }}</span><span class="text-ink-2">/ {{ q.total }} 題</span>
           </div>
           <div class="flex items-baseline gap-2">
-            <span class="text-ink-2">存活</span><span class="font-num text-[40px]">{{ pub?.aliveCount }}</span><span class="text-ink-3">/ {{ pub?.playerCount }}</span>
+            <span class="text-ink-2">玩家</span><span class="font-num text-[40px]">{{ pub?.playerCount }}</span><span class="text-ink-2">人</span>
           </div>
         </header>
 
@@ -262,7 +261,7 @@ const bulbs = Array.from({ length: 40 }, (_, i) => i)
                 <span
                   v-if="cardState(c) === 'win'"
                   class="animate-stamp mb-3.5 flex items-center gap-2 rounded-[14px] bg-ink px-5 py-2.5 text-[28px] font-black text-cream"
-                ><Icon name="check" :size="28" :stroke="3" />存活</span>
+                ><Icon name="check" :size="28" :stroke="3" />得分</span>
                 <span v-else />
                 <span class="flex items-baseline gap-2.5">
                   <span class="font-num text-[140px] leading-[0.9]">{{ res.counts[c] }}</span>
@@ -277,9 +276,9 @@ const bulbs = Array.from({ length: 40 }, (_, i) => i)
                 <div class="flex flex-1 flex-col items-center justify-center gap-1.5 rounded-[28px] bg-ink/6">
                   <span class="text-[22px] text-ink-3">已作答</span>
                   <span class="font-num text-[104px] leading-none">{{ pub?.answeredCount }}</span>
-                  <span class="text-xl text-ink-3">/ {{ pub?.aliveCount }} 位存活者</span>
+                  <span class="text-xl text-ink-3">/ {{ pub?.playerCount }} 位玩家</span>
                   <div class="mt-3 h-2.5 w-[200px] overflow-hidden rounded-full bg-ink/10">
-                    <div class="h-full bg-ink transition-all duration-300" :style="{ width: `${Math.min(100, ((pub?.answeredCount ?? 0) / Math.max(1, pub?.aliveCount ?? 1)) * 100)}%` }" />
+                    <div class="h-full bg-ink transition-all duration-300" :style="{ width: `${Math.min(100, ((pub?.answeredCount ?? 0) / Math.max(1, pub?.playerCount ?? 1)) * 100)}%` }" />
                   </div>
                 </div>
                 <div v-if="vipOfQ" class="flex flex-1 flex-col items-center justify-center gap-3 rounded-[28px] border-2 border-ink/25 bg-ink/6">
@@ -300,83 +299,78 @@ const bulbs = Array.from({ length: 40 }, (_, i) => i)
                   <span v-if="res.hostPicked && revealStep >= 2" class="text-lg text-ink-3">（主持人代選）</span>
                 </div>
                 <div class="flex flex-1 flex-col items-center justify-center gap-1 rounded-[28px] border-2 border-ink/18 bg-ink/5">
-                  <template v-if="revealStep >= 2 && res.outcome === 'void'">
-                    <span class="text-4xl font-black text-opt-a-deep">全員淘汰</span>
-                    <span class="text-2xl text-ink-2">本題作廢，全員復活</span>
-                  </template>
-                  <template v-else>
-                    <span class="text-2xl text-ink-3">{{ res.outcome === 'tie' && revealStep >= 2 ? '平手・本題淘汰' : '本題淘汰' }}</span>
-                    <span class="font-num text-[120px] leading-none text-ink-3">{{ revealStep >= 2 ? res.eliminated.length : '?' }}</span>
-                    <span class="text-[22px] text-ink-3">含 {{ res.counts.none }} 人未作答</span>
-                  </template>
+                  <span class="text-2xl text-ink-3">本題得分</span>
+                  <span class="font-num text-[96px] leading-none" :class="revealStep >= 2 ? 'text-opt-a-deep' : 'text-ink/20'">{{ revealStep >= 2 ? res.scorerCount : '?' }}</span>
+                  <span class="text-xl text-ink-3">
+                    <template v-if="revealStep >= 2 && res.outcome === 'tie'">平手！作答的人都得分</template>
+                    <template v-else-if="revealStep >= 2 && res.outcome === 'none'">沒有人答對</template>
+                    <template v-else>人（{{ res.counts.none }} 人未作答）</template>
+                  </span>
                 </div>
-                <div class="flex flex-1 flex-col items-center justify-center gap-1 rounded-[28px] bg-ink text-cream">
-                  <span class="text-2xl">剩下</span>
-                  <span class="font-num text-[120px] leading-none">{{ revealStep >= 2 ? res.aliveAfter : '?' }}</span>
-                  <span class="text-[22px]">人繼續挑戰</span>
-                </div>
-                <div v-if="revealStep >= 2 && pub?.targetReached" class="animate-pop rounded-[20px] bg-opt-a px-4 py-3 text-center text-[22px] leading-snug font-black text-white">
-                  已達 {{ res.aliveAfter }} 人<br>可進入實體活動！
+                <div class="flex flex-[1.4] flex-col gap-2 rounded-[28px] bg-ink px-6 py-5 text-cream">
+                  <span class="text-xl font-bold">目前排行</span>
+                  <template v-if="revealStep >= 2">
+                    <div v-for="e in (pub?.leaderboard ?? []).slice(0, q.type === 'C' ? 3 : 5)" :key="e.id" class="animate-rise flex items-center gap-3 text-[22px]">
+                      <span class="w-7 font-num text-opt-b">{{ e.rank }}</span>
+                      <span class="min-w-0 flex-1 truncate font-bold">{{ e.name }}</span>
+                      <span class="font-num">{{ e.score }}</span>
+                    </div>
+                  </template>
+                  <span v-else class="m-auto font-num text-6xl text-cream/25">?</span>
                 </div>
               </template>
             </aside>
           </div>
 
 
-          <!-- 玩家牆 -->
-          <div v-if="phase === 'reveal' && revealStep >= 2" class="flex max-h-[92px] flex-wrap gap-1.5 overflow-hidden">
-            <span
-              v-for="p in pub?.players ?? []" :key="p.id"
-              class="rounded-full px-3 py-0.5 text-base transition-colors duration-700"
-              :class="eliminatedSet.has(p.name) ? 'animate-shake bg-ink/14 text-ink-2 line-through' : p.status === 'alive' ? 'bg-ink text-cream' : 'bg-ink/5 text-ink-3'"
-            >{{ p.name }}</span>
-          </div>
         </section>
 
         <!-- 待命 -->
         <section v-else-if="phase === 'standby'" class="absolute inset-0 grid place-items-center text-5xl text-ink-2">準備下一題…</section>
 
-        <!-- 結算 -->
-        <section v-else-if="phase === 'finished' && pub?.summary" class="absolute inset-x-[72px] inset-y-14 grid grid-cols-[minmax(0,1fr)_420px] gap-14">
-          <div class="flex min-w-0 flex-col gap-8">
-            <div class="flex items-center gap-7">
-              <Icon name="trophy" :size="112" :stroke="1.6" class="text-opt-a-deep" />
+        <!-- 結算：前 N 名得獎者 -->
+        <section v-else-if="phase === 'finished' && pub?.summary" class="absolute inset-x-16 inset-y-12 grid grid-cols-[minmax(0,1fr)_380px] gap-12">
+          <div class="flex min-w-0 flex-col gap-6">
+            <div class="flex items-center gap-6">
+              <Icon name="trophy" :size="96" :stroke="1.6" class="text-opt-a-deep" />
               <div class="flex flex-col gap-1">
-                <span class="text-[26px] font-bold tracking-[0.3em] text-ink-2">恭喜以下勇者</span>
-                <h1 class="flex items-baseline gap-4 text-[88px] leading-none font-black text-opt-a-deep">
-                  存活 <span class="font-num text-[120px]">{{ pub.summary.survivors.length }}</span> 人
+                <span class="text-2xl font-bold tracking-[0.3em] text-ink-2">恭喜以下得獎者</span>
+                <h1 class="flex items-baseline gap-3 text-[76px] leading-none font-black text-opt-a-deep">
+                  積分前 <span class="font-num text-[100px]">{{ pub.summary.winners.length }}</span> 名
                 </h1>
               </div>
             </div>
-            <div class="grid grid-cols-4 gap-4">
+            <div class="grid flex-1 grid-flow-col grid-cols-4 grid-rows-5 gap-3">
               <div
-                v-for="(n, i) in pub.summary.survivors" :key="n"
-                class="animate-rise flex items-center gap-3.5 rounded-[20px] border-2 border-opt-b/55 bg-card px-5 py-[18px]"
-                :style="{ animationDelay: `${i * 80}ms` }"
+                v-for="(w, i) in pub.summary.winners" :key="w.id"
+                class="animate-rise flex min-w-0 items-center gap-3 rounded-[18px] border-2 px-4"
+                :class="i < 3 ? 'border-opt-a bg-opt-a text-white' : 'border-opt-b/55 bg-card'"
+                :style="{ animationDelay: `${i * 70}ms` }"
               >
-                <span class="w-[34px] font-num text-[26px] text-opt-a-deep">{{ String(i + 1).padStart(2, '0') }}</span>
-                <span class="truncate text-[32px] font-black">{{ n }}</span>
+                <span class="w-8 shrink-0 font-num text-[28px]" :class="i < 3 ? 'text-white' : 'text-opt-a-deep'">{{ w.rank }}</span>
+                <span class="min-w-0 flex-1 truncate text-[26px] font-black">{{ w.name }}</span>
+                <span class="shrink-0 font-num text-2xl" :class="i < 3 ? 'text-white' : 'text-ink-2'">{{ w.score }}<span class="text-base"> 分</span></span>
               </div>
             </div>
-            <div class="mt-auto flex items-center gap-3.5 text-[26px] text-ink-2">
-              <Icon name="arrow-down" :size="30" class="text-opt-a-deep" />請以上 {{ pub.summary.survivors.length }} 位上台，進入實體決賽
+            <div class="flex items-center gap-3 text-2xl text-ink-2">
+              <Icon name="arrow-down" :size="28" class="text-opt-a-deep" />同分時，答對題目的作答總時間越短，名次越前面
             </div>
           </div>
-          <aside class="flex flex-col gap-5">
-            <div v-for="f in pub.summary.vipFans" :key="f.vipId" class="flex flex-col gap-4 rounded-[28px] bg-ink/6 p-7">
-              <span class="flex items-center gap-2.5 text-[26px] font-black text-opt-a-deep"><Icon name="crown" :size="26" :stroke="2.4" />最懂 {{ f.vipName }} 的人</span>
-              <div v-for="(r, i) in f.ranking.slice(0, 5)" :key="r.name" class="flex items-center gap-3.5 text-2xl">
-                <span class="grid size-10 place-items-center rounded-full font-num text-[22px]" :class="['bg-opt-b text-ink', 'bg-[#D8D2C8] text-ink', 'bg-[#D79B6A] text-ink'][i] ?? 'bg-ink/12 text-ink'">{{ i + 1 }}</span>
-                <span class="flex-1 truncate font-bold">{{ r.name }}</span>
+          <aside class="flex flex-col gap-4">
+            <div v-for="f in pub.summary.vipFans" :key="f.vipId" class="flex flex-col gap-3 rounded-[28px] bg-ink/6 p-6">
+              <span class="flex items-center gap-2.5 text-2xl font-black text-opt-a-deep"><Icon name="crown" :size="24" :stroke="2.4" />最懂 {{ f.vipName }} 的人</span>
+              <div v-for="(r, i) in f.ranking.slice(0, 3)" :key="r.name" class="flex items-center gap-3 text-[22px]">
+                <span class="grid size-9 place-items-center rounded-full font-num text-xl" :class="['bg-opt-b text-ink', 'bg-[#D8D2C8] text-ink', 'bg-[#D79B6A] text-ink'][i]">{{ i + 1 }}</span>
+                <span class="min-w-0 flex-1 truncate font-bold">{{ r.name }}</span>
                 <span class="text-ink-3">{{ r.matches }} 題</span>
               </div>
               <p v-if="!f.ranking.length" class="text-xl text-ink-3">還沒有人跟他選得一樣</p>
             </div>
-            <div v-if="fastest" class="flex flex-col gap-3.5 rounded-[28px] bg-ink/6 p-7">
-              <span class="flex items-center gap-2.5 text-[26px] font-black text-opt-a-deep"><Icon name="bolt" :size="26" :stroke="2.4" />手速之王</span>
+            <div v-if="fastest" class="flex flex-col gap-3 rounded-[28px] bg-ink/6 p-6">
+              <span class="flex items-center gap-2.5 text-2xl font-black text-opt-a-deep"><Icon name="bolt" :size="24" :stroke="2.4" />手速之王</span>
               <div class="flex items-baseline justify-between">
-                <span class="text-[32px] font-black">{{ fastest.name }}</span>
-                <span class="text-[22px] text-ink-3">平均 <b class="font-num text-[40px] text-ink">{{ (fastest.avgMs! / 1000).toFixed(1) }}</b> 秒</span>
+                <span class="min-w-0 truncate text-3xl font-black">{{ fastest.name }}</span>
+                <span class="text-xl text-ink-3">平均 <b class="font-num text-4xl text-ink">{{ (fastest.avgMs! / 1000).toFixed(1) }}</b> 秒</span>
               </div>
             </div>
           </aside>

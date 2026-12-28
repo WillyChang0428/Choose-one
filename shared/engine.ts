@@ -2,7 +2,7 @@
 // 所有函式都直接修改傳入的 state，回傳值用來告訴呼叫者發生了什麼事。
 
 import type {
-  AnswerRec, Bank, Choice, GameState, Player, Question, QResult, Settings, Summary, Vip,
+  AnswerRec, Bank, Choice, GameState, Player, Question, QResult, RankEntry, Settings, Summary, Vip,
 } from './types'
 
 export const PREPARE_MS = 3000
@@ -11,7 +11,7 @@ export const GRACE_MS = 600
 export const NAME_MAX = 12
 
 export const DEFAULT_SETTINGS: Settings = {
-  targetMin: 10, targetMax: 20, reactions: true, volume: 70, bgm: true, sfx: true,
+  prizeCount: 20, reactions: true, volume: 70, bgm: true, sfx: true,
   autoAdvance: true, revealSeconds: 8, introSeconds: 6,
 }
 
@@ -55,8 +55,8 @@ export function currentQuestion(s: GameState): Question | null {
   return s.bank.questions[s.qIndex] ?? null
 }
 
-export function alivePlayers(s: GameState): Player[] {
-  return Object.values(s.players).filter((p) => p.status === 'alive')
+export function allPlayers(s: GameState): Player[] {
+  return Object.values(s.players)
 }
 
 const normName = (n: string) => n.trim().toLowerCase()
@@ -74,7 +74,7 @@ export function join(s: GameState, rawName: string, now: number): JoinResult {
   if (Object.values(s.vips).some((v) => normName(v.name) === n)) return { ok: false, error: '這個名字保留給特別來賓' }
   if (Object.values(s.players).some((p) => normName(p.name) === n)) return { ok: false, error: '這個暱稱已經有人用了' }
   const player: Player = {
-    id: randomId(8), name, token: randomId(24), status: 'alive', eliminatedAt: null, muted: false, joinedAt: now,
+    id: randomId(8), name, token: randomId(24), muted: false, joinedAt: now,
   }
   s.players[player.id] = player
   return { ok: true, player }
@@ -238,12 +238,12 @@ export function answer(
     if (!p) return { ok: false, error: '找不到玩家' }
     const book = (s.answers[s.qIndex] ??= {})
     if (book[p.id]) return { ok: false, error: '已經作答過了' }
-    book[p.id] = { choice, ms, alive: p.status === 'alive' }
+    book[p.id] = { choice, ms }
   } else {
     if (!s.vips[who.id]) return { ok: false, error: '找不到特別來賓' }
     const book = (s.vipAnswers[s.qIndex] ??= {})
     if (book[who.id]) return { ok: false, error: '已經作答過了' }
-    book[who.id] = { choice, ms, alive: true }
+    book[who.id] = { choice, ms }
   }
   if (allRequiredAnswered(s)) {
     close(s, now)
@@ -252,14 +252,14 @@ export function answer(
   return { ok: true, closed: false }
 }
 
-/** 所有存活者（以及 C 類的指定人物）都作答了，就提早截止 */
+/** 所有玩家（以及 C 類的指定人物）都作答了，就提早截止 */
 function allRequiredAnswered(s: GameState): boolean {
   const q = currentQuestion(s)
   if (!q) return false
   const book = s.answers[s.qIndex] ?? {}
-  const alive = alivePlayers(s)
-  if (alive.length === 0) return false
-  if (!alive.every((p) => book[p.id])) return false
+  const players = allPlayers(s)
+  if (players.length === 0) return false
+  if (!players.every((p) => book[p.id])) return false
   if (q.type === 'C') return !!(q.vipId && s.vipAnswers[s.qIndex]?.[q.vipId])
   return true
 }
@@ -296,12 +296,12 @@ export function hostPick(s: GameState, choice: Choice, now: number): StepResult 
 
 export function judge(
   q: Question,
-  alive: string[],
+  players: string[],
   book: Record<string, AnswerRec>,
   vipChoice: Choice | null,
 ): Omit<QResult, 'hostPicked'> {
   const counts = { A: 0, B: 0, none: 0 }
-  for (const id of alive) {
+  for (const id of players) {
     const a = book[id]
     if (!a) counts.none++
     else counts[a.choice]++
@@ -325,32 +325,19 @@ export function judge(
     outcome = winner
   }
 
-  // 平手：有作答的人都存活；其餘：選錯或沒作答就淘汰
-  let eliminated = alive.filter((id) => {
+  // 平手：有作答的人都得分；其餘：選對的人得分。沒作答不得分。
+  const scorers = players.filter((id) => {
     const a = book[id]
-    if (!a) return true
-    return winner !== null && a.choice !== winner
+    return !!a && (winner === null || a.choice === winner)
   })
+  if (outcome !== 'tie' && scorers.length === 0) outcome = 'none'
 
-  // 全員淘汰：本題作廢
-  if (alive.length > 0 && eliminated.length === alive.length) {
-    outcome = 'void'
-    winner = null
-    eliminated = []
-  }
-
-  return { outcome, winner, counts, eliminated, vipChoice: q.type === 'C' ? vipChoice : null }
+  return { outcome, winner, counts, scorers, vipChoice: q.type === 'C' ? vipChoice : null }
 }
 
 function reveal(s: GameState, vipChoice: Choice | null, hostPicked: boolean, now: number): void {
   const q = currentQuestion(s)!
-  const alive = alivePlayers(s).map((p) => p.id)
-  const res = judge(q, alive, s.answers[s.qIndex] ?? {}, vipChoice)
-  for (const id of res.eliminated) {
-    const p = s.players[id]!
-    p.status = 'out'
-    p.eliminatedAt = s.qIndex
-  }
+  const res = judge(q, allPlayers(s).map((p) => p.id), s.answers[s.qIndex] ?? {}, vipChoice)
   s.results[s.qIndex] = { ...res, hostPicked }
   s.phase = 'reveal'
   s.phaseEndsAt = null
@@ -359,20 +346,10 @@ function reveal(s: GameState, vipChoice: Choice | null, hostPicked: boolean, now
 
 // ---------- 主持人工具 ----------
 
-/** 撤銷本題：還原淘汰結果，下一次「下一題」會重出同一題 */
+/** 撤銷本題：本題不計分，下一次「下一題」會重出同一題 */
 export function undo(s: GameState): StepResult {
   if (!['reveal', 'judging', 'prepare', 'answering', 'round_intro'].includes(s.phase)) return fail('目前沒有可以撤銷的題目')
   clearPauseAndAuto(s)
-  const res = s.results[s.qIndex]
-  if (res) {
-    for (const id of res.eliminated) {
-      const p = s.players[id]
-      if (p && p.eliminatedAt === s.qIndex) {
-        p.status = 'alive'
-        p.eliminatedAt = null
-      }
-    }
-  }
   delete s.results[s.qIndex]
   delete s.answers[s.qIndex]
   delete s.vipAnswers[s.qIndex]
@@ -391,7 +368,7 @@ export function skip(s: GameState): StepResult {
   delete s.answers[s.qIndex]
   delete s.vipAnswers[s.qIndex]
   s.results[s.qIndex] = {
-    outcome: 'skipped', winner: null, counts: { A: 0, B: 0, none: 0 }, eliminated: [], vipChoice: null, hostPicked: false,
+    outcome: 'skipped', winner: null, counts: { A: 0, B: 0, none: 0 }, scorers: [], vipChoice: null, hostPicked: false,
   }
   s.phase = 'standby'
   s.phaseEndsAt = null
@@ -405,56 +382,50 @@ export function finish(s: GameState): void {
   s.phaseEndsAt = null
 }
 
-export function setStatus(s: GameState, playerId: string, status: 'alive' | 'out'): StepResult {
-  const p = s.players[playerId]
-  if (!p) return fail('找不到玩家')
-  p.status = status
-  p.eliminatedAt = status === 'out' ? Math.max(s.qIndex, 0) : null
-  return OK
-}
+// ---------- 計分與排名 ----------
 
-export function targetReached(s: GameState): boolean {
-  return s.qIndex >= 0 && alivePlayers(s).length <= s.settings.targetMax
+/** 依分數排名：分數高者在前；同分時，得分題目的作答總時間短者在前；再同就比加入順序 */
+export function ranking(s: GameState): RankEntry[] {
+  const score = new Map<string, number>()
+  const scoreMs = new Map<string, number>()
+  const answered = new Map<string, number>()
+  for (const [qi, res] of Object.entries(s.results)) {
+    const book = s.answers[Number(qi)] ?? {}
+    for (const pid of Object.keys(book)) answered.set(pid, (answered.get(pid) ?? 0) + 1)
+    for (const pid of res.scorers) {
+      score.set(pid, (score.get(pid) ?? 0) + 1)
+      scoreMs.set(pid, (scoreMs.get(pid) ?? 0) + (book[pid]?.ms ?? 0))
+    }
+  }
+  const list = Object.values(s.players)
+    .map((p) => ({ id: p.id, name: p.name, score: score.get(p.id) ?? 0, scoreMs: scoreMs.get(p.id) ?? 0, answered: answered.get(p.id) ?? 0, joinedAt: p.joinedAt }))
+    .sort((a, b) => b.score - a.score || a.scoreMs - b.scoreMs || a.joinedAt - b.joinedAt)
+  return list.map(({ joinedAt: _, ...e }, i) => ({ ...e, rank: i + 1 }))
 }
 
 // ---------- 結算 ----------
 
 export function summarize(s: GameState): Summary {
-  const players = Object.values(s.players)
+  const rank = ranking(s)
   const qs = s.bank.questions
 
-  const summaries = players.map((p) => {
-    let correct = 0, answered = 0, totalMs = 0, ghostCorrect = 0, ghostAnswered = 0
-    for (const [qi, res] of Object.entries(s.results)) {
-      const a = s.answers[Number(qi)]?.[p.id]
-      if (!a || !res.winner) continue
-      if (a.alive) {
-        answered++
-        totalMs += a.ms
-        if (a.choice === res.winner) correct++
-      } else {
-        ghostAnswered++
-        if (a.choice === res.winner) ghostCorrect++
-      }
+  const players = rank.map((e) => {
+    let totalMs = 0
+    for (const [qi] of Object.entries(s.results)) {
+      const a = s.answers[Number(qi)]?.[e.id]
+      if (a) totalMs += a.ms
     }
-    return {
-      id: p.id, name: p.name, status: p.status, eliminatedAt: p.eliminatedAt,
-      correct, answered, avgMs: answered ? Math.round(totalMs / answered) : null, ghostCorrect, ghostAnswered,
-    }
+    return { ...e, avgMs: e.answered ? Math.round(totalMs / e.answered) : null }
   })
-  summaries.sort((a, b) =>
-    (a.status === b.status ? 0 : a.status === 'alive' ? -1 : 1)
-    || (b.eliminatedAt ?? Infinity) - (a.eliminatedAt ?? Infinity)
-    || b.correct - a.correct
-    || (a.avgMs ?? Infinity) - (b.avgMs ?? Infinity))
 
   const questions = qs.map((q, index) => {
     const res = s.results[index] ?? null
     let fastest: string | null = null
-    if (res?.winner) {
+    if (res?.scorers.length) {
       let best = Infinity
-      for (const [pid, a] of Object.entries(s.answers[index] ?? {})) {
-        if (a.alive && a.choice === res.winner && a.ms < best) {
+      for (const pid of res.scorers) {
+        const a = s.answers[index]?.[pid]
+        if (a && a.ms < best) {
           best = a.ms
           fastest = s.players[pid]?.name ?? null
         }
@@ -480,8 +451,8 @@ export function summarize(s: GameState): Summary {
   })
 
   return {
-    survivors: players.filter((p) => p.status === 'alive').map((p) => p.name),
-    players: summaries,
+    winners: rank.slice(0, s.settings.prizeCount),
+    players,
     questions,
     vipFans,
   }

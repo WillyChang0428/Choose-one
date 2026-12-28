@@ -57,9 +57,6 @@ export interface Player {
   id: string
   name: string
   token: string
-  status: 'alive' | 'out'
-  /** 在第幾題（qIndex）被淘汰 */
-  eliminatedAt: number | null
   muted: boolean
   joinedAt: number
 }
@@ -68,19 +65,19 @@ export interface AnswerRec {
   choice: Choice
   /** 從開始作答到按下的毫秒數 */
   ms: number
-  /** 作答當下是否為存活者（只有存活者的作答會影響淘汰） */
-  alive: boolean
 }
 
-export type Outcome = 'A' | 'B' | 'tie' | 'void' | 'skipped'
+/** A／B：得分的一方；tie：平手（有作答的人都得分）；none：沒有人得分；skipped：跳過 */
+export type Outcome = 'A' | 'B' | 'tie' | 'none' | 'skipped'
 
 export interface QResult {
   outcome: Outcome
-  /** 存活的一方；平手、作廢、跳過時為 null */
+  /** 得分的一方；平手、跳過時為 null */
   winner: Choice | null
-  /** 存活者的選擇分布 */
+  /** 所有玩家的選擇分布 */
   counts: { A: number; B: number; none: number }
-  eliminated: string[]
+  /** 本題得分的玩家 id */
+  scorers: string[]
   /** C 類：指定人物的選擇 */
   vipChoice: Choice | null
   /** C 類：是否由主持人代選 */
@@ -88,8 +85,8 @@ export interface QResult {
 }
 
 export interface Settings {
-  targetMin: number
-  targetMax: number
+  /** 前幾名有獎 */
+  prizeCount: number
   reactions: boolean
   /** 投影幕音量 0–100 */
   volume: number
@@ -151,27 +148,30 @@ export interface PublicQuestion {
   seconds: number
 }
 
-export interface PublicResult extends Omit<QResult, 'eliminated'> {
-  eliminated: string[] // 暱稱
-  aliveAfter: number
+export interface PublicResult extends Omit<QResult, 'scorers'> {
+  /** 本題得分人數 */
+  scorerCount: number
   vipName: string | null
 }
 
-export interface PlayerSummary {
+/** 排名：分數高者在前；同分時，得分題目的作答總時間短者在前 */
+export interface RankEntry {
   id: string
   name: string
-  status: 'alive' | 'out'
-  eliminatedAt: number | null
-  correct: number
+  rank: number
+  score: number
+  /** 得分題目的作答總毫秒數（同分時比這個） */
+  scoreMs: number
   answered: number
+}
+
+export interface PlayerSummary extends RankEntry {
   avgMs: number | null
-  /** 淘汰後繼續作答的答對率 */
-  ghostCorrect: number
-  ghostAnswered: number
 }
 
 export interface Summary {
-  survivors: string[]
+  /** 前 prizeCount 名 */
+  winners: RankEntry[]
   players: PlayerSummary[]
   questions: { index: number; text: string; result: QResult | null; fastest: string | null }[]
   vipFans: { vipId: string; vipName: string; ranking: { name: string; matches: number }[] }[]
@@ -190,11 +190,11 @@ export interface PublicState {
   round: Round | null
   result: PublicResult | null
   answeredCount: number
-  aliveCount: number
   playerCount: number
-  players: { id: string; name: string; status: 'alive' | 'out' }[]
+  players: { id: string; name: string }[]
   vips: { id: string; name: string; photo: string | null; answered: boolean }[]
-  targetReached: boolean
+  /** 目前排行榜前 10 名（公布結果與結算時才有） */
+  leaderboard: RankEntry[]
   settings: Settings
   summary: Summary | null
 }
@@ -203,17 +203,20 @@ export interface MeState {
   kind: 'player' | 'vip'
   id: string
   name: string
-  status: 'alive' | 'out' | 'vip'
   /** 本題自己的作答（VIP 的選擇不回傳，只回傳已作答） */
   answered: boolean
   choice: Choice | null
   muted: boolean
+  /** 公布時：本題是否得分 */
+  scored: boolean | null
+  score: number
+  rank: number | null
 }
 
 export interface AdminExtra {
   bank: Bank
   vips: Vip[]
-  players: (Player & { online: boolean })[]
+  players: (Player & { online: boolean; score: number; rank: number })[]
   online: { players: number; screens: number; vips: string[] }
   currentQuestion: Question | null
   vipAnswer: Choice | null
@@ -238,7 +241,6 @@ export type AdminAction =
   | { action: 'pause' }
   | { action: 'resume' }
   | { action: 'reset' }
-  | { action: 'setStatus'; playerId: string; status: 'alive' | 'out' }
   | { action: 'mute'; playerId: string; muted: boolean }
   | { action: 'kick'; playerId: string }
   | { action: 'settings'; settings: Partial<Settings> }

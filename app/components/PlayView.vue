@@ -8,21 +8,19 @@ const { pub, me, serverNow } = props.conn
 const remaining = useCountdown(props.conn)
 
 const isVip = computed(() => me.value?.kind === 'vip')
-const isOut = computed(() => me.value?.status === 'out')
 const q = computed(() => pub.value?.question ?? null)
 const phase = computed(() => pub.value?.phase ?? 'lobby')
 const res = computed(() => pub.value?.result ?? null)
 
-// 本題剛被淘汰？
-const justOut = computed(() =>
-  phase.value === 'reveal' && !!me.value && !isVip.value && !!res.value?.eliminated.includes(me.value.name))
-const showAlive = computed(() => phase.value === 'reveal' && me.value?.status === 'alive' && res.value?.outcome !== 'void')
-const showOut = computed(() => phase.value === 'reveal' && !isVip.value && isOut.value && res.value?.outcome !== 'void')
+// 公布時：本題得分或沒得分
+const showScored = computed(() => phase.value === 'reveal' && !isVip.value && me.value?.scored === true)
+const showMissed = computed(() => phase.value === 'reveal' && !isVip.value && me.value?.scored === false)
 
+// 作答時段不開放表情，避免干擾；指定人物隨時可以送
 const canReact = computed(() => {
   if (!pub.value?.settings.reactions || me.value?.muted) return false
   if (isVip.value) return true
-  return phase.value === 'lobby' || phase.value === 'finished' || isOut.value
+  return !['prepare', 'answering', 'judging'].includes(phase.value)
 })
 
 const prepareLeft = computed(() => Math.max(1, Math.ceil(phaseLeftMs(props.conn) / 1000)))
@@ -30,11 +28,9 @@ const prepareLeft = computed(() => Math.max(1, Math.ceil(phaseLeftMs(props.conn)
 const rule = computed(() => {
   if (!q.value) return ''
   if (q.value.type === 'A') return '選出正確答案'
-  if (q.value.type === 'B') return q.value.survive === 'minority' ? '選人少的那邊才能存活' : '選人多的那邊才能存活'
-  return `跟 ${q.value.vipName} 選一樣`
+  if (q.value.type === 'B') return q.value.survive === 'minority' ? '選人少的那邊得分' : '選人多的那邊得分'
+  return `跟 ${q.value.vipName} 選一樣得分`
 })
-
-const optText = (c: Choice | null) => (c && q.value ? (c === 'A' ? q.value.optionA : q.value.optionB) : '')
 
 // 預先載入圖片
 watch(q, (nq) => {
@@ -44,8 +40,8 @@ watch(q, (nq) => {
 // 震動回饋（只有 Android 支援）
 watch(phase, (p) => {
   if (p !== 'reveal' || isVip.value) return
-  if (justOut.value) vibrate([80, 60, 200])
-  else if (showAlive.value) vibrate(60)
+  if (showScored.value) vibrate([60, 40, 60])
+  else if (showMissed.value) vibrate(200)
 })
 
 const pending = ref<Choice | null>(null)
@@ -68,6 +64,15 @@ function react(emoji: string) {
 }
 
 const mySummary = computed(() => pub.value?.summary?.players.find((p) => p.id === me.value?.id) ?? null)
+const prizeCount = computed(() => pub.value?.settings.prizeCount ?? 20)
+const isWinner = computed(() => !!mySummary.value && mySummary.value.rank <= prizeCount.value)
+const missedReason = computed(() => {
+  if (!me.value?.answered) return '這題沒有作答'
+  if (res.value?.outcome === 'none') return '這題沒有人答對'
+  if (q.value?.type === 'C') return `和 ${res.value?.vipName} 選的不一樣`
+  if (q.value?.type === 'B') return `你選了${q.value.survive === 'minority' ? '多數' : '少數'}的那邊`
+  return '答錯了'
+})
 const myFanRank = computed(() => {
   const f = pub.value?.summary?.vipFans[0]
   if (!f || !me.value) return null
@@ -76,13 +81,13 @@ const myFanRank = computed(() => {
 })
 
 const rootClass = computed(() => {
-  if (showAlive.value) return 'bg-ink text-cream'
-  if (showOut.value) return 'bg-out'
+  if (showScored.value) return 'bg-ink text-cream'
+  if (showMissed.value) return 'bg-out'
   return 'bg-cream'
 })
 // 作答時整個畫面固定一頁高，圖片自動縮小，選項不會被擠到畫面外
 const fitScreen = computed(() => (phase.value === 'answering' || phase.value === 'judging') && !!q.value && !canReact.value)
-const urgent = computed(() => phase.value === 'answering' && remaining.value <= 5 && !locked.value && !isOut.value)
+const urgent = computed(() => phase.value === 'answering' && remaining.value <= 5 && !locked.value && !isVip.value)
 </script>
 
 <template>
@@ -100,11 +105,8 @@ const urgent = computed(() => phase.value === 'answering' && remaining.value <= 
       <span class="flex items-center gap-1 truncate font-bold">
         <Icon v-if="isVip" name="crown" :size="16" class="text-opt-a-deep" />{{ me?.name }}
       </span>
-      <span v-if="isOut && phase !== 'finished'" class="flex items-center gap-1.5 rounded-full bg-ink/10 px-3 py-1 text-ink-2">
-        <Icon name="eye" :size="16" />觀戰中
-      </span>
-      <span v-else-if="q && phase !== 'lobby' && phase !== 'finished'" :class="showAlive ? 'text-cream' : 'text-ink-3'">
-        第 {{ q.index + 1 }} / {{ q.total }} 題<template v-if="!showAlive">・存活 <b class="text-ink">{{ pub?.aliveCount }}</b></template>
+      <span v-if="q && phase !== 'lobby' && phase !== 'finished'" :class="showScored ? 'text-cream' : 'text-ink-3'">
+        第 {{ q.index + 1 }} / {{ q.total }} 題<template v-if="!isVip">・<b :class="showScored ? 'text-cream' : 'text-ink'">{{ me?.score ?? 0 }}</b> 分</template>
       </span>
       <span v-else-if="phase === 'finished'" class="text-ink-3">遊戲結束</span>
       <span v-else-if="pub" class="text-ink-3">{{ pub.playerCount }} 人已加入</span>
@@ -115,7 +117,8 @@ const urgent = computed(() => phase.value === 'answering' && remaining.value <= 
       <section v-if="phase === 'lobby'" class="flex flex-1 flex-col items-center justify-center gap-3 text-center">
         <span class="pl-[0.5em] text-[15px] font-bold tracking-[0.5em] text-opt-a-deep">2027 尾牙</span>
         <h1 class="text-[52px] leading-tight font-black text-opt-a-deep">殘酷二選一</h1>
-        <p class="mt-4 text-ink-2">{{ isVip ? '你是本場的特別來賓，不會被淘汰' : '已加入，等待主持人開始…' }}</p>
+        <p class="mt-4 text-ink-2">{{ isVip ? '你是本場的特別來賓，大家要猜你的選擇' : '已加入，等待主持人開始…' }}</p>
+        <p v-if="!isVip" class="text-sm text-ink-3">每題答對得 1 分，積分前 {{ prizeCount }} 名有獎</p>
         <span class="mt-1 flex items-center gap-2 text-sm text-ink-3">
           <span class="size-2.5 animate-blink rounded-full bg-opt-a" />{{ pub?.playerCount }} 人已加入
         </span>
@@ -145,8 +148,7 @@ const urgent = computed(() => phase.value === 'answering' && remaining.value <= 
           <CountdownRing v-if="phase === 'answering'" :remaining="remaining" :total="q.seconds" :size="72" />
         </div>
         <h2 class="leading-snug font-black" :style="{ fontSize: fitSize(q.text, [[20, 28], [40, 23]], 19) }">{{ q.text }}</h2>
-        <img v-if="q.image" :src="q.image" class="min-h-0 w-full flex-1 rounded-[20px] object-contain" :class="isOut ? 'max-h-28' : 'max-h-44'" alt="">
-        <p v-if="isOut" class="text-sm text-ink-3">你已被淘汰，作答只算統計，不影響結果</p>
+        <img v-if="q.image" :src="q.image" class="max-h-44 min-h-0 w-full flex-1 rounded-[20px] object-contain" alt="">
         <p v-if="isVip && q.type === 'C'" class="text-sm font-bold text-opt-a-deep">這題大家要猜你的選擇！</p>
 
         <div class="mt-auto flex flex-col gap-3.5">
@@ -178,59 +180,40 @@ const urgent = computed(() => phase.value === 'answering' && remaining.value <= 
         <p v-if="phase === 'judging'" class="text-center text-ink-2">等待結果…</p>
       </section>
 
-      <!-- 公布：存活 -->
-      <section v-else-if="showAlive && res && q" class="flex flex-1 flex-col gap-5">
+      <!-- 公布：得分 -->
+      <section v-else-if="showScored && res && q" class="flex flex-1 flex-col gap-5">
         <div class="flex flex-1 flex-col items-center justify-center gap-5 text-center">
           <div class="relative grid size-[180px] place-items-center">
             <span class="absolute inset-0 animate-ring rounded-full border-4 border-cream" />
             <span class="absolute inset-0 animate-ring rounded-full border-4 border-cream [animation-delay:.8s]" />
-            <span class="animate-pop grid size-[140px] place-items-center rounded-full bg-cream text-ink">
-              <Icon name="check" :size="80" :stroke="3" />
-            </span>
+            <span class="animate-pop grid size-[140px] place-items-center rounded-full bg-cream font-num text-[64px] text-ink">+1</span>
           </div>
-          <h2 class="text-[64px] leading-none font-black [text-shadow:0_4px_0_var(--color-opt-a-deep)]">存活！</h2>
+          <h2 class="text-[56px] leading-none font-black [text-shadow:0_4px_0_var(--color-opt-a-deep)]">得分！</h2>
           <p class="text-[17px]">
-            <template v-if="res.outcome === 'tie'">平手！有作答的人都存活</template>
+            <template v-if="res.outcome === 'tie'">平手！有作答的人都得分</template>
             <template v-else-if="q.type === 'C'">你和 {{ res.vipName }} 想的一樣</template>
             <template v-else-if="q.type === 'B'">你選了{{ q.survive === 'minority' ? '少數' : '多數' }}的那邊</template>
             <template v-else>答對了</template>
           </p>
         </div>
         <ResultCard :q="q" :res="res" dark />
-        <p class="flex items-center justify-center gap-2">剩下 <b class="font-num text-3xl">{{ res.aliveAfter }}</b> 人・等待下一題</p>
+        <MyScore :score="me?.score ?? 0" :rank="me?.rank ?? null" :total="pub?.playerCount ?? 0" dark />
       </section>
 
-      <!-- 公布：淘汰（剛淘汰或早已淘汰） -->
-      <section v-else-if="showOut && res && q" class="flex flex-1 flex-col gap-4">
+      <!-- 公布：沒得分 -->
+      <section v-else-if="showMissed && res && q" class="flex flex-1 flex-col gap-4">
         <div class="flex flex-1 flex-col items-center justify-center gap-3.5 text-center">
-          <template v-if="justOut">
-            <span class="animate-crack grid size-32 place-items-center rounded-full border-[3px] border-ink-3 bg-ink/8 text-ink-3">
-              <Icon name="heart-broken" :size="64" :stroke="2.4" />
-            </span>
-            <h2 class="animate-shake text-[56px] leading-none font-black text-ink-2 [animation-delay:.2s]">淘汰！</h2>
-            <p class="leading-relaxed text-ink-2">你在第 {{ q.index + 1 }} 題出局</p>
-          </template>
-          <template v-else>
-            <h2 class="text-2xl font-black text-ink-2">本題淘汰 {{ res.eliminated.length }} 人</h2>
-            <p class="text-ink-2">剩下 {{ res.aliveAfter }} 人存活</p>
-          </template>
+          <span class="animate-shake grid size-28 place-items-center rounded-full border-[3px] border-ink-3 bg-ink/8 font-num text-5xl text-ink-3">+0</span>
+          <h2 class="text-[44px] leading-none font-black text-ink-2">{{ missedReason }}</h2>
+          <p class="text-ink-2">下一題再加油！</p>
         </div>
         <ResultCard :q="q" :res="res" />
-        <p v-if="justOut" class="rounded-[18px] bg-ink/6 px-4 py-3.5 text-sm leading-relaxed text-ink-2">
-          接下來的題目還能作答，結算時會算出「如果你還在場」的答對率
-        </p>
+        <MyScore :score="me?.score ?? 0" :rank="me?.rank ?? null" :total="pub?.playerCount ?? 0" />
       </section>
 
-      <!-- 公布：作廢或指定人物 -->
+      <!-- 公布：指定人物 -->
       <section v-else-if="phase === 'reveal' && res && q" class="flex flex-1 flex-col justify-center gap-5 text-center">
-        <template v-if="res.outcome === 'void'">
-          <h2 class="animate-pop text-3xl font-black text-opt-a-deep">全員淘汰，本題作廢！</h2>
-          <p class="text-ink-2">大家都復活了</p>
-        </template>
-        <template v-else>
-          <h2 class="text-2xl font-black">本題淘汰 {{ res.eliminated.length }} 人</h2>
-          <p class="text-ink-2">剩下 {{ res.aliveAfter }} 人存活</p>
-        </template>
+        <h2 class="text-2xl font-black">本題 {{ res.scorerCount }} 人得分</h2>
         <ResultCard :q="q" :res="res" />
       </section>
 
@@ -240,34 +223,34 @@ const urgent = computed(() => phase.value === 'answering' && remaining.value <= 
       <!-- 結算 -->
       <section v-else-if="phase === 'finished'" class="flex flex-1 flex-col gap-4">
         <div class="flex flex-1 flex-col items-center justify-center gap-3.5 text-center">
-          <Icon name="trophy" :size="120" :stroke="1.6" class="text-opt-a-deep" />
+          <Icon name="trophy" :size="110" :stroke="1.6" class="text-opt-a-deep" />
           <template v-if="isVip">
             <h2 class="text-[38px] leading-tight font-black text-opt-a-deep">遊戲結束</h2>
-            <p class="text-ink-2">共 {{ pub?.summary?.survivors.length }} 人存活</p>
+            <p class="text-ink-2">謝謝你陪大家玩！</p>
           </template>
-          <template v-else-if="me?.status === 'alive'">
-            <h2 class="text-[38px] leading-tight font-black text-opt-a-deep">恭喜存活到最後！</h2>
-            <p class="text-[17px] text-ink-2">請準備上台參加實體決賽</p>
+          <template v-else-if="isWinner">
+            <h2 class="text-[34px] leading-tight font-black text-opt-a-deep">恭喜進入前 {{ prizeCount }} 名！</h2>
+            <p class="text-[17px] text-ink-2">你可以獲獎，請留意主持人的領獎說明</p>
           </template>
           <template v-else>
             <h2 class="text-[38px] leading-tight font-black text-opt-a-deep">遊戲結束</h2>
-            <p v-if="mySummary?.eliminatedAt != null" class="text-ink-2">你在第 {{ mySummary.eliminatedAt + 1 }} 題被淘汰</p>
+            <p class="text-ink-2">謝謝參與！</p>
           </template>
         </div>
-        <div v-if="mySummary" class="grid grid-cols-2 gap-3">
+        <div v-if="mySummary" class="grid grid-cols-3 gap-3">
+          <div class="flex flex-col gap-1 rounded-[20px] p-4" :class="isWinner ? 'bg-ink text-cream' : 'bg-ink/6'">
+            <span class="text-[13px]" :class="isWinner ? 'text-cream' : 'text-ink-3'">名次</span>
+            <span class="font-num text-[40px] leading-none">{{ mySummary.rank }}</span>
+          </div>
           <div class="flex flex-col gap-1 rounded-[20px] bg-ink/6 p-4">
-            <span class="text-[13px] text-ink-3">存活時答對</span>
-            <span class="font-num text-[40px] leading-none text-opt-a-deep">{{ mySummary.correct }}</span>
+            <span class="text-[13px] text-ink-3">總分</span>
+            <span class="font-num text-[40px] leading-none text-opt-a-deep">{{ mySummary.score }}</span>
           </div>
           <div class="flex flex-col gap-1 rounded-[20px] bg-ink/6 p-4">
             <span class="text-[13px] text-ink-3">平均作答</span>
-            <span class="font-num text-[40px] leading-none text-opt-a-deep">{{ mySummary.avgMs != null ? (mySummary.avgMs / 1000).toFixed(1) : '–' }}<span class="text-xl text-ink-3"> 秒</span></span>
+            <span class="font-num text-[40px] leading-none text-opt-a-deep">{{ mySummary.avgMs != null ? (mySummary.avgMs / 1000).toFixed(1) : '–' }}<span class="text-base text-ink-3">秒</span></span>
           </div>
-          <div v-if="mySummary.ghostAnswered" class="col-span-2 rounded-[20px] bg-ink/6 p-4">
-            <span class="text-[13px] text-ink-3">如果你還在場：淘汰後答對</span>
-            <p class="font-num text-3xl text-ink">{{ mySummary.ghostCorrect }} / {{ mySummary.ghostAnswered }}</p>
-          </div>
-          <div v-if="myFanRank" class="col-span-2 flex items-center gap-3 rounded-[20px] border-2 border-opt-b/50 bg-opt-b/10 p-4">
+          <div v-if="myFanRank" class="col-span-3 flex items-center gap-3 rounded-[20px] border-2 border-opt-b/50 bg-opt-b/10 p-4">
             <Icon name="crown" :size="28" :stroke="2.2" class="text-opt-a-deep" />
             <div>
               <p class="font-black text-opt-a-deep">最懂 {{ myFanRank.vipName }} 第 {{ myFanRank.rank }} 名</p>
@@ -279,7 +262,7 @@ const urgent = computed(() => phase.value === 'answering' && remaining.value <= 
     </main>
 
     <footer v-if="canReact" class="flex flex-col gap-2.5">
-      <span class="text-sm font-bold text-ink-2">送到投影幕{{ isOut ? '幫大家加油' : '' }}</span>
+      <span class="text-sm font-bold" :class="showScored ? 'text-cream' : 'text-ink-2'">送表情到投影幕</span>
       <EmojiBar @react="react" />
     </footer>
   </div>

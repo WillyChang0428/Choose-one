@@ -2,10 +2,11 @@ import { describe, expect, it } from 'vitest'
 import {
   pause, resume, nextWakeAt,
   referencedImages,
+  ranking,
   advance, answer, beginRound, createState, GRACE_MS, hostPick, join, judge, PREPARE_MS, skip, summarize, tick, undo,
   validateBank,
 } from '../shared/engine'
-import { publicState, vipMe } from '../shared/views'
+import { playerMe, publicState, vipMe } from '../shared/views'
 import type { Bank, GameState, Question, Vip } from '../shared/types'
 
 const VIPS: Record<string, Vip> = { kevin: { id: 'kevin', name: 'Kevin Lai', token: 't', photo: null } }
@@ -56,69 +57,85 @@ describe('join', () => {
   })
 })
 
-describe('judge', () => {
+describe('judge（積分制）', () => {
   const q = (p: Partial<Question>) => ({ id: 'x', roundId: 'r', text: '', optionA: '', optionB: '', seconds: 10, ...p }) as Question
   const book = (m: Record<string, 'A' | 'B'>) =>
-    Object.fromEntries(Object.entries(m).map(([k, c]) => [k, { choice: c, ms: 1, alive: true }]))
+    Object.fromEntries(Object.entries(m).map(([k, c]) => [k, { choice: c, ms: 1 }]))
 
-  it('A 類：選錯和沒作答都淘汰', () => {
+  it('A 類：選對的人得分，選錯和沒作答不得分', () => {
     const r = judge(q({ type: 'A', correct: 'B' }), ['1', '2', '3'], book({ 1: 'A', 2: 'B' }), null)
     expect(r.winner).toBe('B')
-    expect(r.eliminated.sort()).toEqual(['1', '3'])
+    expect(r.scorers).toEqual(['2'])
     expect(r.counts).toEqual({ A: 1, B: 1, none: 1 })
   })
 
-  it('B 類多數存活與少數存活', () => {
+  it('B 類：多數得分與少數得分', () => {
     const b = book({ 1: 'A', 2: 'A', 3: 'B' })
-    expect(judge(q({ type: 'B', survive: 'majority' }), ['1', '2', '3'], b, null).eliminated).toEqual(['3'])
-    expect(judge(q({ type: 'B', survive: 'minority' }), ['1', '2', '3'], b, null).eliminated).toEqual(['1', '2'])
+    expect(judge(q({ type: 'B', survive: 'majority' }), ['1', '2', '3'], b, null).scorers).toEqual(['1', '2'])
+    expect(judge(q({ type: 'B', survive: 'minority' }), ['1', '2', '3'], b, null).scorers).toEqual(['3'])
   })
 
-  it('B 類平手：有作答的都存活，沒作答淘汰', () => {
+  it('B 類平手：有作答的人都得分', () => {
     const r = judge(q({ type: 'B', survive: 'majority' }), ['1', '2', '3'], book({ 1: 'A', 2: 'B' }), null)
     expect(r.outcome).toBe('tie')
-    expect(r.eliminated).toEqual(['3'])
+    expect(r.scorers).toEqual(['1', '2'])
   })
 
-  it('全員淘汰時作廢', () => {
+  it('沒有人答對：outcome 為 none', () => {
     const r = judge(q({ type: 'A', correct: 'B' }), ['1', '2'], book({ 1: 'A', 2: 'A' }), null)
-    expect(r.outcome).toBe('void')
-    expect(r.eliminated).toEqual([])
+    expect(r.outcome).toBe('none')
+    expect(r.scorers).toEqual([])
   })
 
   it('C 類以指定人物為準', () => {
     const r = judge(q({ type: 'C', vipId: 'kevin' }), ['1', '2'], book({ 1: 'A', 2: 'B' }), 'B')
-    expect(r.eliminated).toEqual(['1'])
+    expect(r.scorers).toEqual(['2'])
     expect(r.vipChoice).toBe('B')
   })
 })
 
-describe('流程', () => {
-  it('完整跑一題 A 類並在截止後公布', () => {
-    const { s, ids } = setup(bankOf({ type: 'A', correct: 'A' }, {}), ['a', 'b', 'c'])
-    const t0 = toAnswering(s)
-    expect(answer(s, { kind: 'player', id: ids[0]! }, 'A', t0 + 1200)).toEqual({ ok: true, closed: false })
-    expect(answer(s, { kind: 'player', id: ids[0]! }, 'B', t0 + 1300)).toMatchObject({ ok: false })
-    answer(s, { kind: 'player', id: ids[1]! }, 'B', t0 + 2000)
-    expect(tick(s, t0 + 10_000)).toBe(false) // 寬限時間內
-    expect(tick(s, t0 + 10_000 + GRACE_MS)).toBe(true)
+describe('流程（積分制）', () => {
+  it('答錯不會淘汰，下一題照樣能作答並得分', () => {
+    const { s, ids } = setup(bankOf({ correct: 'A' }, { correct: 'B' }), ['a', 'b'])
+    let t = toAnswering(s)
+    answer(s, { kind: 'player', id: ids[0]! }, 'A', t + 1200)
+    expect(answer(s, { kind: 'player', id: ids[0]! }, 'B', t + 1300)).toMatchObject({ ok: false })
+    answer(s, { kind: 'player', id: ids[1]! }, 'B', t + 2000)
+    expect(s.phase).toBe('reveal') // 所有人都答了，提早截止
+    expect(s.results[0]!.scorers).toEqual([ids[0]])
+    t = toAnswering(s, t + 20_000)
+    answer(s, { kind: 'player', id: ids[1]! }, 'B', t + 500)
+    expect(s.phase).toBe('answering')
+    tick(s, t + 10_000 + GRACE_MS)
     expect(s.phase).toBe('reveal')
-    expect(s.players[ids[0]!]!.status).toBe('alive')
-    expect(s.players[ids[1]!]!.status).toBe('out')
-    expect(s.players[ids[2]!]!.status).toBe('out')
-    expect(s.answers[0]![ids[0]!]!.ms).toBe(1200)
+    expect(s.results[1]!.scorers).toEqual([ids[1]])
+    expect(ranking(s).map((e) => e.score)).toEqual([1, 1])
   })
 
-  it('所有存活者作答完就提早截止；淘汰者作答不影響', () => {
-    const { s, ids } = setup(bankOf({ correct: 'A' }, { correct: 'A' }), ['a', 'b'])
+  it('排名：分數高者在前，同分比得分題目的作答總時間', () => {
+    const { s, ids } = setup(bankOf({ correct: 'A' }, { correct: 'A' }), ['a', 'b', 'c'])
     let t = toAnswering(s)
+    answer(s, { kind: 'player', id: ids[0]! }, 'A', t + 3000) // a 3 秒
+    answer(s, { kind: 'player', id: ids[1]! }, 'A', t + 1000) // b 1 秒
+    answer(s, { kind: 'player', id: ids[2]! }, 'B', t + 500)
+    t = toAnswering(s, t + 20_000)
+    answer(s, { kind: 'player', id: ids[0]! }, 'A', t + 1000)
+    answer(s, { kind: 'player', id: ids[1]! }, 'A', t + 2000)
+    answer(s, { kind: 'player', id: ids[2]! }, 'A', t + 100)
+    const r = ranking(s)
+    expect(r.map((e) => [e.name, e.score, e.scoreMs, e.rank])).toEqual([
+      ['b', 2, 3000, 1], ['a', 2, 4000, 2], ['c', 1, 100, 3],
+    ])
+  })
+
+  it('手機的 me 會帶本題是否得分、分數與名次', () => {
+    const { s, ids } = setup(bankOf({ correct: 'A' }), ['a', 'b'])
+    const t = toAnswering(s)
     answer(s, { kind: 'player', id: ids[0]! }, 'A', t)
-    expect(answer(s, { kind: 'player', id: ids[1]! }, 'B', t)).toEqual({ ok: true, closed: true })
-    t = toAnswering(s, t + 100)
-    // b 已淘汰，作答只算統計
-    expect(answer(s, { kind: 'player', id: ids[1]! }, 'A', t)).toEqual({ ok: true, closed: false })
-    expect(s.answers[1]![ids[1]!]!.alive).toBe(false)
-    expect(answer(s, { kind: 'player', id: ids[0]! }, 'A', t)).toEqual({ ok: true, closed: true })
+    answer(s, { kind: 'player', id: ids[1]! }, 'B', t)
+    expect(playerMe(s, ids[0]!)).toMatchObject({ scored: true, score: 1, rank: 1 })
+    expect(playerMe(s, ids[1]!)).toMatchObject({ scored: false, score: 0, rank: 2 })
+    expect(publicState(s, t).leaderboard[0]).toMatchObject({ name: 'a', score: 1 })
   })
 
   it('關卡轉場只在換關時出現', () => {
@@ -148,16 +165,14 @@ describe('流程', () => {
     tick(s, t + 10_000 + GRACE_MS)
     expect(s.phase).toBe('judging')
     expect(hostPick(s, 'B', t + 20_000).ok).toBe(true)
-    expect(s.results[0]).toMatchObject({ winner: 'B', hostPicked: true })
-    expect(s.players[ids[0]!]!.status).toBe('out')
+    expect(s.results[0]).toMatchObject({ winner: 'B', hostPicked: true, scorers: [ids[1]] })
   })
 
   it('C 類：指定人物作答後提早截止，且選擇不外流', () => {
     const { s, ids } = setup(bankOf({ type: 'C', vipId: 'kevin' }), ['a', 'b'])
     const t = toAnswering(s)
     answer(s, { kind: 'vip', id: 'kevin' }, 'A', t)
-    const pub = JSON.stringify(publicState(s, t))
-    expect(pub).not.toContain('"vipChoice"')
+    expect(JSON.stringify(publicState(s, t))).not.toContain('"vipChoice"')
     expect(vipMe(s, 'kevin')).toMatchObject({ answered: true, choice: null })
     answer(s, { kind: 'player', id: ids[0]! }, 'A', t)
     answer(s, { kind: 'player', id: ids[1]! }, 'B', t)
@@ -171,20 +186,19 @@ describe('流程', () => {
     expect(JSON.stringify(publicState(s, 0))).not.toContain('correct')
   })
 
-  it('撤銷本題會復活並重出同一題', () => {
-    const { s, ids } = setup(bankOf({ correct: 'A' }, {}), ['a', 'b'])
+  it('撤銷本題：分數收回並重出同一題', () => {
+    const { s, ids } = setup(bankOf({ correct: 'A' }, {}), ['a'])
     const t = toAnswering(s)
     answer(s, { kind: 'player', id: ids[0]! }, 'A', t)
-    answer(s, { kind: 'player', id: ids[1]! }, 'B', t)
-    expect(s.players[ids[1]!]!.status).toBe('out')
+    expect(ranking(s)[0]!.score).toBe(1)
     expect(undo(s).ok).toBe(true)
-    expect(s.players[ids[1]!]!.status).toBe('alive')
+    expect(ranking(s)[0]!.score).toBe(0)
     expect(s.phase).toBe('lobby')
     advance(s, 0)
     expect(s.qIndex).toBe(0)
   })
 
-  it('跳過本題後接著出下一題', () => {
+  it('跳過本題不計分，接著出下一題', () => {
     const { s } = setup(bankOf({}, {}), ['a'])
     toAnswering(s)
     expect(skip(s).ok).toBe(true)
@@ -193,28 +207,21 @@ describe('流程', () => {
     expect(s.qIndex).toBe(1)
   })
 
-  it('最後一題之後進入結算並產生統計', () => {
-    const { s, ids } = setup(bankOf({ correct: 'A' }), ['a', 'b'])
-    const t = toAnswering(s)
-    answer(s, { kind: 'vip', id: 'kevin' }, 'A', t)
-    answer(s, { kind: 'player', id: ids[0]! }, 'A', t + 500)
-    answer(s, { kind: 'player', id: ids[1]! }, 'B', t + 300)
-    advance(s, t + 1000)
-    expect(s.phase).toBe('finished')
-    const sum = summarize(s)
-    expect(sum.survivors).toEqual(['a'])
-    expect(sum.players[0]).toMatchObject({ name: 'a', correct: 1, avgMs: 500 })
-    expect(sum.questions[0]!.fastest).toBe('a')
-    expect(sum.vipFans[0]!.ranking).toEqual([{ name: 'a', matches: 1 }])
-  })
-
-  it('目標存活範圍提示', () => {
+  it('結算列出前 N 名得獎者', () => {
     const names = Array.from({ length: 25 }, (_, i) => `p${i}`)
     const { s, ids } = setup(bankOf({ correct: 'A' }), names)
-    s.settings.targetMax = 20
+    s.settings.prizeCount = 20
     const t = toAnswering(s)
-    ids.forEach((id, i) => answer(s, { kind: 'player', id }, i < 15 ? 'A' : 'B', t))
-    expect(publicState(s, t).targetReached).toBe(true)
+    answer(s, { kind: 'vip', id: 'kevin' }, 'A', t)
+    ids.forEach((id, i) => answer(s, { kind: 'player', id }, i < 22 ? 'A' : 'B', t + 100 * (i + 1)))
+    advance(s, t + 10_000)
+    expect(s.phase).toBe('finished')
+    const sum = summarize(s)
+    expect(sum.winners).toHaveLength(20)
+    expect(sum.winners[0]).toMatchObject({ name: 'p0', score: 1, rank: 1 })
+    expect(sum.players.at(-1)!.score).toBe(0)
+    expect(sum.questions[0]!.fastest).toBe('p0')
+    expect(sum.vipFans[0]!.ranking[0]).toMatchObject({ matches: 1 })
   })
 })
 

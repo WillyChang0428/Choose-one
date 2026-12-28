@@ -49,7 +49,7 @@ const admin = await open({ role: 'admin', token: PW }, (m, ws) => {
     setTimeout(() => act('beginRound'), 300)
   } else if (phase === 'reveal') {
     const r = m.pub.result
-    log(`第 ${question.index + 1} 題公布：${r.outcome}，A ${r.counts.A}・B ${r.counts.B}・未答 ${r.counts.none}，淘汰 ${r.eliminated.length}，剩 ${r.aliveAfter}`)
+    log(`第 ${question.index + 1} 題公布：${r.outcome}，A ${r.counts.A}・B ${r.counts.B}・未答 ${r.counts.none}，得分 ${r.scorerCount} 人`)
     setTimeout(() => act('next'), 500)
   } else if (phase === 'judging') {
     log('指定人物未作答，主持人代選 A')
@@ -112,7 +112,7 @@ if (vipToken) {
     if (phase === 'answering' && question && !m.me.answered && vipQ !== question.index) {
       vipQ = question.index
       setTimeout(() => ws.send(JSON.stringify({ t: 'answer', choice: 'A' })), 800)
-      // 淘汰的人送表情
+      
     }
   })
 }
@@ -129,7 +129,7 @@ const chaos = setInterval(() => {
   }
 }, 3000)
 
-// 被淘汰的人狂送表情
+// 大家狂送表情（作答時段會被伺服器擋下）
 const spam = setInterval(() => {
   for (const p of players) p.ws?.readyState === 1 && p.ws.send(JSON.stringify({ t: 'react', emoji: '🔥' }))
 }, 250)
@@ -146,7 +146,7 @@ if (!summary) {
   console.error('❌ 10 分鐘內沒有跑完')
   process.exit(1)
 }
-log('🏁 結算：存活', summary.survivors.length, '人')
+log('🏁 結算：前', summary.winners.length, '名', summary.winners.slice(0, 3).map((w) => `${w.name} ${w.score} 分`).join('、'))
 const unexpected = stats.errors.filter((e) => !['已經作答過了', '現在不能作答', '時間到了', '目前不在關卡轉場', '請按「開始遊戲」'].includes(e))
 console.log({
   玩家: N,

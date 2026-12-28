@@ -82,16 +82,13 @@ function ensureVips(list: { id: string; name: string }[]) {
 }
 
 // ---- 設定 ----
-const targetMin = ref(10)
-const targetMax = ref(20)
+const prizeCount = ref(20)
 watch(() => pub.value?.settings, (st) => {
-  if (st) {
-    targetMin.value = st.targetMin
-    targetMax.value = st.targetMax
-  }
+  if (st) prizeCount.value = st.prizeCount
 }, { immediate: true })
 
-const players = computed(() => admin.value?.players ?? [])
+// 依名次排列（還沒開始時依加入順序）
+const players = computed(() => [...(admin.value?.players ?? [])].sort((a, b) => a.rank - b.rank))
 </script>
 
 <template>
@@ -113,7 +110,7 @@ const players = computed(() => admin.value?.players ?? [])
     <header class="flex flex-wrap items-center gap-x-6 gap-y-2 rounded-2xl bg-card p-4">
       <h1 class="text-lg font-black text-opt-a-deep">殘酷二選一・控制台</h1>
       <span>階段：<b class="text-opt-a-deep">{{ phaseLabel[phase] }}</b></span>
-      <span>存活：<b>{{ pub.aliveCount }}</b> / {{ pub.playerCount }}</span>
+      <span>玩家：<b>{{ pub.playerCount }}</b> 人</span>
       <span>在線：玩家 {{ admin.online.players }}・投影幕 {{ admin.online.screens }}</span>
       <span v-if="phase === 'answering'">倒數 <b class="text-opt-a-deep">{{ remaining }}</b> 秒・已作答 {{ pub.answeredCount }}</span>
       <a :href="`${origin}/screen`" target="_blank" class="ml-auto text-opt-a-deep underline">開啟投影幕</a>
@@ -150,7 +147,7 @@ const players = computed(() => admin.value?.players ?? [])
       </div>
       <div class="flex flex-wrap gap-2">
         <button v-if="['prepare', 'answering', 'judging', 'round_intro'].includes(phase)" class="btn" @click="act({ action: 'skip' }, '跳過本題？本題不計結果。')">跳過本題</button>
-        <button v-if="['reveal', 'judging', 'prepare', 'answering', 'round_intro'].includes(phase)" class="btn" @click="act({ action: 'undo' }, '撤銷本題？本題被淘汰的人會復活，下一題會重出這一題。')">撤銷本題</button>
+        <button v-if="['reveal', 'judging', 'prepare', 'answering', 'round_intro'].includes(phase)" class="btn" @click="act({ action: 'undo' }, '撤銷本題？本題的得分會收回，下一題會重出這一題。')">撤銷本題</button>
         <button v-if="phase !== 'lobby' && phase !== 'finished'" class="btn" @click="act({ action: 'end' }, '結束遊戲並進入結算？')">結束遊戲</button>
         <button class="btn !border-opt-a-deep/60 !text-opt-a-deep" @click="act({ action: 'reset' }, '重置遊戲？所有玩家與作答紀錄都會清空（題庫保留）。')">重置遊戲</button>
       </div>
@@ -166,7 +163,6 @@ const players = computed(() => admin.value?.players ?? [])
         <label class="flex items-center gap-1.5"><input type="checkbox" :checked="pub.settings.sfx" @change="act({ action: 'settings', settings: { sfx: ($event.target as HTMLInputElement).checked } })">音效</label>
         <span class="text-xs text-ink-3">投影幕要先被點一下才會出聲</span>
       </div>
-      <p v-if="pub.targetReached" class="rounded-xl bg-opt-a/15 p-3 font-bold text-opt-a-deep">存活 {{ pub.aliveCount }} 人，已在目標範圍（{{ pub.settings.targetMin }}～{{ pub.settings.targetMax }}）內，可以結束遊戲進入實體活動。</p>
     </section>
 
     <!-- 目前題目（只有主持人看得到答案） -->
@@ -176,12 +172,12 @@ const players = computed(() => admin.value?.players ?? [])
       <p class="mt-1">A：{{ q.optionA }}　B：{{ q.optionB }}</p>
       <p class="mt-2 text-opt-a-deep">
         <template v-if="q.type === 'A'">正確答案：{{ q.correct }}</template>
-        <template v-else-if="q.type === 'B'">{{ q.survive === 'minority' ? '少數存活' : '多數存活' }}</template>
+        <template v-else-if="q.type === 'B'">{{ q.survive === 'minority' ? '選少數的得分' : '選多數的得分' }}</template>
         <template v-else>以 {{ vipName(q.vipId) }} 為準・{{ admin.vipAnswer ? `已作答：${admin.vipAnswer}` : '尚未作答' }}</template>
       </p>
       <p v-if="pub.result" class="mt-2 text-ink-2">
-        結果：A {{ pub.result.counts.A }}・B {{ pub.result.counts.B }}・未答 {{ pub.result.counts.none }}・淘汰 {{ pub.result.eliminated.length }} 人
-        <span v-if="pub.result.outcome === 'void'" class="text-opt-a-deep">（作廢）</span>
+        結果：A {{ pub.result.counts.A }}・B {{ pub.result.counts.B }}・未答 {{ pub.result.counts.none }}・得分 {{ pub.result.scorerCount }} 人
+        <span v-if="pub.result.outcome === 'none'" class="text-opt-a-deep">（沒有人答對）</span>
         <span v-if="pub.result.outcome === 'tie'" class="text-opt-a-deep">（平手）</span>
       </p>
     </section>
@@ -198,10 +194,11 @@ const players = computed(() => admin.value?.players ?? [])
         <p v-if="!players.length" class="text-ink-3">還沒有玩家加入</p>
         <div v-for="p in players" :key="p.id" class="flex items-center gap-3 py-2">
           <span class="size-2 rounded-full" :class="p.online ? 'bg-opt-a' : 'bg-ink/20'" :title="p.online ? '在線' : '離線'" />
-          <span class="flex-1 truncate" :class="p.status === 'out' ? 'text-ink-3 line-through' : ''">{{ p.name }}</span>
+          <span class="w-12 text-right font-num text-lg" :class="p.rank <= pub.settings.prizeCount ? 'text-opt-a-deep' : 'text-ink-3'">{{ p.rank }}</span>
+          <span class="flex-1 truncate">{{ p.name }}</span>
+          <span v-if="p.rank <= pub.settings.prizeCount && phase !== 'lobby'" class="rounded-full bg-opt-a/15 px-2 text-xs font-bold text-opt-a-deep">得獎名單內</span>
           <span v-if="p.muted" class="text-xs text-opt-a-deep">已禁言</span>
-          <span v-if="p.eliminatedAt !== null" class="text-xs text-ink-3">第 {{ p.eliminatedAt + 1 }} 題淘汰</span>
-          <button class="btn-sm" @click="act({ action: 'setStatus', playerId: p.id, status: p.status === 'alive' ? 'out' : 'alive' }, p.status === 'alive' ? `淘汰 ${p.name}？` : `復活 ${p.name}？`)">{{ p.status === 'alive' ? '淘汰' : '復活' }}</button>
+          <span class="w-14 text-right"><b class="font-num text-lg">{{ p.score }}</b> 分</span>
           <button class="btn-sm" @click="act({ action: 'mute', playerId: p.id, muted: !p.muted })">{{ p.muted ? '解除禁言' : '禁言' }}</button>
           <button class="btn-sm !text-opt-a-deep" @click="act({ action: 'kick', playerId: p.id }, `把 ${p.name} 移出遊戲？`)">移出</button>
         </div>
@@ -209,7 +206,7 @@ const players = computed(() => admin.value?.players ?? [])
 
       <!-- 指定人物 -->
       <div v-else-if="tab === 'vips'" class="space-y-4">
-        <p class="text-ink-3">指定人物用專屬 QR Code 登入，不會被淘汰。C 類題目以他的選擇為準。</p>
+        <p class="text-ink-3">指定人物用專屬 QR Code 登入，不參加排名。C 類題目以他的選擇為準。</p>
         <div v-for="(v, i) in vipDraft" :key="v.id ?? i" class="flex flex-wrap items-start gap-4 rounded-xl bg-ink/6 p-3">
           <div class="flex-1 space-y-2">
             <input v-model="v.name" class="w-full rounded-lg border border-ink/20 bg-transparent px-3 py-2" placeholder="顯示名稱" @input="vipDirty = true">
@@ -237,11 +234,10 @@ const players = computed(() => admin.value?.players ?? [])
       <!-- 設定 -->
       <div v-else class="space-y-4">
         <div class="flex flex-wrap items-end gap-3">
-          <label class="flex flex-col gap-1">目標存活人數（下限）<input v-model.number="targetMin" type="number" min="0" class="w-28 rounded-lg border border-ink/20 bg-transparent px-3 py-2"></label>
-          <label class="flex flex-col gap-1">（上限）<input v-model.number="targetMax" type="number" min="0" class="w-28 rounded-lg border border-ink/20 bg-transparent px-3 py-2"></label>
-          <button class="btn-primary" @click="act({ action: 'settings', settings: { targetMin, targetMax } })">儲存</button>
+          <label class="flex flex-col gap-1">得獎名額（積分前幾名）<input v-model.number="prizeCount" type="number" min="1" max="200" class="w-28 rounded-lg border border-ink/20 bg-transparent px-3 py-2"></label>
+          <button class="btn-primary" @click="act({ action: 'settings', settings: { prizeCount } })">儲存</button>
         </div>
-        <p class="text-ink-3">存活人數降到上限以下時，投影幕和控制台會提示可以進入實體活動。</p>
+        <p class="text-ink-3">每題答對得 1 分；同分時，答對題目的作答總時間越短，名次越前面。結算畫面會列出前 {{ pub.settings.prizeCount }} 名。</p>
         <div class="space-y-2 rounded-xl bg-ink/5 p-3">
           <label class="flex items-center gap-2 font-bold">
             <input type="checkbox" :checked="pub.settings.autoAdvance" @change="act({ action: 'settings', settings: { autoAdvance: ($event.target as HTMLInputElement).checked } })">
@@ -259,7 +255,7 @@ const players = computed(() => admin.value?.players ?? [])
         </div>
         <label class="flex items-center gap-2">
           <input type="checkbox" :checked="pub.settings.reactions" @change="act({ action: 'settings', settings: { reactions: ($event.target as HTMLInputElement).checked } })">
-          開放表情（被淘汰的玩家與指定人物可以送到投影幕）
+          開放表情（作答時段以外，玩家可以送到投影幕；指定人物隨時可以送）
         </label>
         <button class="btn" @click="logout">登出</button>
       </div>

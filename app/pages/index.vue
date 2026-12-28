@@ -54,7 +54,7 @@ const nameLen = computed(() => [...name.value.trim()].length)
     <div class="flex flex-1 flex-col items-center justify-center gap-3 text-center">
       <span class="pl-[0.5em] text-[15px] font-bold tracking-[0.5em] text-opt-a-deep">2027 尾牙</span>
       <h1 class="text-[52px] leading-tight font-black text-opt-a-deep">殘酷二選一</h1>
-      <p class="mt-2 leading-relaxed text-ink-2">每題二選一，選錯就淘汰<br>撐到最後的人上台！</p>
+      <p class="mt-2 leading-relaxed text-ink-2">每題二選一，答對得 1 分<br>積分前 20 名有獎！</p>
     </div>
     <form class="flex flex-col gap-3.5" @submit.prevent="join">
       <label for="nick" class="text-[15px] font-bold text-ink-2">你的暱稱</label>
