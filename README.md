@@ -63,10 +63,10 @@ npm run preview
 ADMIN_PASSWORD=admin npm run loadtest -- http://localhost:8787 80
 ```
 
-## 測試題庫
+## 題庫
 
-`samples/test-bank.json` 有 30 題測試題（三關各 10 題），可在控制台「題庫」分頁按「匯入」，再按「儲存題庫」。
-第二關的 C 類題目以 id 為 `kevin` 的指定人物為準。
+- `samples/bank-2027.json`：尾牙題庫（四關）。控制台「題庫」分頁按「**載入尾牙題庫**」再按「儲存題庫」即可；缺少的指定人物（Kevin Lai、James）會自動新增。
+- `samples/test-bank.json`：30 題測試題，可用「匯入」載入。
 
 ## 部署到 Cloudflare
 

@@ -1,10 +1,10 @@
 <script setup lang="ts">
 // 題庫表單編輯器：關卡、題目、圖片。存檔時由伺服器驗證。
 import type { Bank, Question, QuestionType, Round, Vip } from '~~/shared/types'
-import sampleBank from '~~/samples/test-bank.json'
+import bank2027 from '~~/samples/bank-2027.json'
 
 const props = defineProps<{ bank: Bank; vips: Vip[]; editable: boolean; adminKey: string }>()
-const emit = defineEmits<{ save: [bank: Bank] }>()
+const emit = defineEmits<{ save: [bank: Bank]; ensureVips: [vips: { id: string; name: string }[]] }>()
 
 const clone = (b: Bank): Bank => JSON.parse(JSON.stringify(b))
 const draft = ref<Bank>(clone(props.bank))
@@ -128,13 +128,22 @@ async function doImport(ev: Event) {
   }
 }
 
-// ---- 測試題庫 ----
-function loadSample() {
-  if (!confirm('載入 30 題測試題庫（三關各 10 題）？會取代目前畫面上的題庫，按「儲存題庫」後才會生效。')) return
-  const b = clone({ rounds: sampleBank.rounds, questions: sampleBank.questions } as Bank)
-  // 第二關以第一位指定人物為準（如果預設的 kevin 不存在）
-  const vipId = props.vips.some((v) => v.id === 'kevin') ? 'kevin' : props.vips[0]?.id
-  for (const q of b.questions) if (q.type === 'C') q.vipId = vipId
+// ---- 尾牙題庫 ----
+function loadOfficial() {
+  const n = bank2027.questions.length
+  if (!confirm(`載入尾牙題庫（${bank2027.rounds.length} 關、${n} 題）？會取代目前畫面上的題庫，按「儲存題庫」後才會生效。`)) return
+  const b = clone({ rounds: bank2027.rounds, questions: bank2027.questions } as Bank)
+  // 對應指定人物：先找相同 id，再找相同名字；都沒有就自動新增
+  const map: Record<string, string> = {}
+  const missing: { id: string; name: string }[] = []
+  for (const need of bank2027.vips) {
+    const found = props.vips.find((v) => v.id === need.id)
+      ?? props.vips.find((v) => v.name.trim().toLowerCase() === need.name.toLowerCase())
+    map[need.id] = found?.id ?? need.id
+    if (!found) missing.push(need)
+  }
+  for (const q of b.questions) if (q.type === 'C' && q.vipId) q.vipId = map[q.vipId] ?? q.vipId
+  if (missing.length) emit('ensureVips', missing)
   draft.value = b
 }
 
@@ -169,7 +178,7 @@ function applyJson() {
       <span class="ml-auto flex gap-2">
         <button class="btn" :disabled="!!busy" @click="doExport">{{ busy === '匯出中…' ? busy : '匯出（含圖片）' }}</button>
         <label class="btn cursor-pointer">{{ busy === '匯入中…' ? busy : '匯入' }}<input type="file" accept="application/json" class="hidden" @change="doImport"></label>
-        <button class="btn" @click="loadSample">載入測試題庫（30 題）</button>
+        <button class="btn" @click="loadOfficial">載入尾牙題庫</button>
       </span>
     </div>
     <p v-if="!editable" class="rounded-xl bg-opt-a/15 p-3 text-opt-a-deep">遊戲進行中，可以先編輯，但要等回到大廳或結算時才能儲存。</p>

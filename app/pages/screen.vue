@@ -220,7 +220,7 @@ const bulbs = Array.from({ length: 40 }, (_, i) => i)
               <span class="flex items-center gap-2.5 self-start rounded-full bg-ink px-[18px] py-2 text-[22px] font-bold text-cream">
                 <Icon v-if="q.type === 'C'" name="crown" :size="22" :stroke="2.4" class="text-opt-b" />{{ rule }}
               </span>
-              <h1 class="font-black" :class="phase === 'reveal' ? 'text-[52px] leading-tight' : 'text-[72px] leading-[1.15]'">{{ q.text }}</h1>
+              <h1 class="leading-[1.2] font-black" :style="{ fontSize: phase === 'reveal' ? fitSize(q.text, [[20, 52], [40, 40]], 32) : fitSize(q.text, [[18, 72], [32, 56], [50, 44]], 36) }">{{ q.text }}</h1>
             </div>
             <CountdownRing v-if="phase === 'answering'" :remaining="remaining" :total="q.seconds" :size="220" />
           </div>
@@ -243,7 +243,10 @@ const bulbs = Array.from({ length: 40 }, (_, i) => i)
                   class="grid shrink-0 place-items-center rounded-full font-num"
                   :class="[phase === 'reveal' ? 'size-20 text-[52px]' : 'size-24 text-[64px]', cardState(c) === 'off' ? 'bg-[#CFCBC3] text-[#F7F5F0]' : c === 'A' ? 'bg-white text-opt-a-deep' : 'bg-white text-opt-b-deep']"
                 >{{ c }}</span>
-                <span class="font-black leading-tight" :class="phase === 'reveal' ? 'text-5xl' : 'text-[64px]'">{{ c === 'A' ? q.optionA : q.optionB }}</span>
+                <span
+                  class="min-w-0 leading-tight font-black"
+                  :style="{ fontSize: phase === 'reveal' ? fitSize(c === 'A' ? q.optionA : q.optionB, [[10, 48], [20, 36], [36, 28]], 24) : fitSize(c === 'A' ? q.optionA : q.optionB, [[8, 64], [14, 50], [24, 40], [40, 32]], 26) }"
+                >{{ c === 'A' ? q.optionA : q.optionB }}</span>
               </div>
               <img v-if="(c === 'A' ? q.imageA : q.imageB) && phase !== 'reveal'" :src="(c === 'A' ? q.imageA : q.imageB)!" class="relative max-h-40 self-center rounded-2xl" alt="">
               <div v-if="phase === 'reveal' && res && revealStep >= 1" class="relative flex items-end justify-between gap-2.5">

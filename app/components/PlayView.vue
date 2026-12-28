@@ -143,7 +143,7 @@ const urgent = computed(() => phase.value === 'answering' && remaining.value <= 
           </span>
           <CountdownRing v-if="phase === 'answering'" :remaining="remaining" :total="q.seconds" :size="72" />
         </div>
-        <h2 class="text-[28px] leading-snug font-black">{{ q.text }}</h2>
+        <h2 class="leading-snug font-black" :style="{ fontSize: fitSize(q.text, [[20, 28], [40, 23]], 19) }">{{ q.text }}</h2>
         <img v-if="q.image" :src="q.image" class="min-h-0 w-full flex-1 rounded-[20px] object-contain" :class="isOut ? 'max-h-28' : 'max-h-44'" alt="">
         <p v-if="isOut" class="text-sm text-ink-3">你已被淘汰，作答只算統計，不影響結果</p>
         <p v-if="isVip && q.type === 'C'" class="text-sm font-bold text-opt-a-deep">這題大家要猜你的選擇！</p>
@@ -163,7 +163,7 @@ const urgent = computed(() => phase.value === 'answering' && remaining.value <= 
             @click="pick(c)"
           >
             <span class="grid size-12 place-items-center rounded-full bg-white font-num text-3xl" :class="c === 'A' ? 'text-opt-a-deep' : 'text-opt-b-deep'">{{ c }}</span>
-            <span class="text-[28px] leading-tight font-black">{{ c === 'A' ? q.optionA : q.optionB }}</span>
+            <span class="leading-tight font-black" :style="{ fontSize: fitSize(c === 'A' ? q.optionA : q.optionB, [[10, 28], [20, 22], [34, 18]], 16) }">{{ c === 'A' ? q.optionA : q.optionB }}</span>
             <img v-if="c === 'A' ? q.imageA : q.imageB" :src="(c === 'A' ? q.imageA : q.imageB)!" class="mt-2 max-h-24 rounded-xl" alt="">
             <span v-if="chosen === c" class="animate-pop absolute top-4 right-4 grid size-10 place-items-center rounded-full bg-ink text-cream">
               <Icon name="check" :size="24" :stroke="3" />

@@ -355,7 +355,7 @@ export class GameRoom extends DurableObject<Env> {
         for (const v of a.vips ?? []) {
           const name = String(v.name ?? '').trim()
           if (!name) continue
-          const id = v.id && s.vips[v.id] ? v.id : E.randomId(6)
+          const id = v.id && (s.vips[v.id] || /^[a-z][a-z0-9]{1,19}$/.test(v.id)) ? v.id : E.randomId(6)
           next[id] = { id, name, token: s.vips[id]?.token ?? E.randomId(24), photo: v.photo === null ? null : v.photo && E.isImageUrl(v.photo) ? v.photo : s.vips[id]?.photo ?? null }
         }
         const used = s.bank.questions.find((q) => q.type === 'C' && q.vipId && !next[q.vipId])

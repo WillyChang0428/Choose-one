@@ -16,9 +16,9 @@ const shown = computed(() => (props.q.type === 'C' ? props.res.vipChoice : props
 <template>
   <div class="flex flex-col gap-3 rounded-[22px] px-5 py-4" :class="dark ? 'bg-cream/10' : 'bg-ink/6'">
     <div class="flex items-center justify-between gap-3">
-      <span class="text-[15px]" :class="dark ? 'text-cream' : 'text-ink-2'">{{ label }}</span>
-      <span v-if="shown" class="flex items-center gap-2 text-lg font-black">
-        <span class="grid size-7 place-items-center rounded-full font-num text-lg text-white" :class="shown === 'A' ? 'bg-opt-a' : 'bg-opt-b'">{{ shown }}</span>
+      <span class="shrink-0 text-[15px]" :class="dark ? 'text-cream' : 'text-ink-2'">{{ label }}</span>
+      <span v-if="shown" class="flex min-w-0 items-center gap-2 text-right font-black" :style="{ fontSize: fitSize(shown === 'A' ? q.optionA : q.optionB, [[10, 18], [24, 15]], 13) }">
+        <span class="grid size-7 shrink-0 place-items-center rounded-full font-num text-lg text-white" :class="shown === 'A' ? 'bg-opt-a' : 'bg-opt-b'">{{ shown }}</span>
         {{ shown === 'A' ? q.optionA : q.optionB }}
       </span>
     </div>

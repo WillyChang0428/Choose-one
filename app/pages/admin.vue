@@ -72,6 +72,11 @@ const canEditBank = computed(() => phase.value === 'lobby' || phase.value === 'f
 function saveBank(bank: Bank) {
   act({ action: 'saveBank', bank })
 }
+/** 載入題庫時，自動新增題庫需要的指定人物（例如 James） */
+function ensureVips(list: { id: string; name: string }[]) {
+  const current = (admin.value?.vips ?? []).map((v) => ({ id: v.id, name: v.name, photo: v.photo ?? null }))
+  act({ action: 'saveVips', vips: [...current, ...list.map((v) => ({ ...v, photo: null }))] })
+}
 
 // ---- 設定 ----
 const targetMin = ref(10)
@@ -210,7 +215,7 @@ const players = computed(() => admin.value?.players ?? [])
       </div>
 
       <!-- 題庫 -->
-      <BankEditor v-else-if="tab === 'bank'" :bank="admin.bank" :vips="admin.vips" :editable="canEditBank" :admin-key="password ?? ''" @save="saveBank" />
+      <BankEditor v-else-if="tab === 'bank'" :bank="admin.bank" :vips="admin.vips" :editable="canEditBank" :admin-key="password ?? ''" @save="saveBank" @ensure-vips="ensureVips" />
 
       <!-- 設定 -->
       <div v-else class="space-y-4">
