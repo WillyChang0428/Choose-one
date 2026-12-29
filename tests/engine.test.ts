@@ -221,7 +221,7 @@ describe('流程（積分制）', () => {
     expect(sum.winners[0]).toMatchObject({ name: 'p0', score: 1, rank: 1 })
     expect(sum.players.at(-1)!.score).toBe(0)
     expect(sum.questions[0]!.fastest).toBe('p0')
-    expect(sum.vipFans[0]!.ranking[0]).toMatchObject({ matches: 1 })
+    expect(sum.vipFans).toEqual([]) // 沒有 C 類題目就不列
   })
 })
 
@@ -330,5 +330,57 @@ describe('自動進行與暫停', () => {
     advance(s, t + 1000)
     expect(s.paused).toBe(false)
     expect(s.phase).toBe('prepare')
+  })
+})
+
+describe('C 類事先填好的答案', () => {
+  it('有預設答案就不用等指定人物，所有玩家答完即公布', () => {
+    const { s, ids } = setup(bankOf({ type: 'C', vipId: 'kevin', vipPreset: 'B' }), ['a', 'b'])
+    const t = toAnswering(s)
+    expect(publicState(s, t).question).toMatchObject({ vipPreset: true })
+    expect(JSON.stringify(publicState(s, t))).not.toContain('"vipChoice"')
+    answer(s, { kind: 'player', id: ids[0]! }, 'A', t)
+    answer(s, { kind: 'player', id: ids[1]! }, 'B', t)
+    expect(s.phase).toBe('reveal')
+    expect(s.results[0]).toMatchObject({ winner: 'B', vipChoice: 'B', hostPicked: false, scorers: [ids[1]] })
+  })
+
+  it('時間到也直接用預設答案，不會停在等待代選', () => {
+    const { s } = setup(bankOf({ type: 'C', vipId: 'kevin', vipPreset: 'A' }), ['a'])
+    const t = toAnswering(s)
+    tick(s, t + 10_000 + GRACE_MS)
+    expect(s.phase).toBe('reveal')
+  })
+
+  it('預設答案優先於現場作答', () => {
+    const { s, ids } = setup(bankOf({ type: 'C', vipId: 'kevin', vipPreset: 'A' }), ['a'])
+    const t = toAnswering(s)
+    answer(s, { kind: 'vip', id: 'kevin' }, 'B', t)
+    answer(s, { kind: 'player', id: ids[0]! }, 'A', t)
+    expect(s.results[0]!.vipChoice).toBe('A')
+  })
+
+  it('結算的「最懂指定人物」包含預設答案與主持人代選的題目', () => {
+    const { s, ids } = setup(bankOf(
+      { type: 'C', vipId: 'kevin', vipPreset: 'A' },
+      { type: 'C', vipId: 'kevin' },
+    ), ['a', 'b'])
+    let t = toAnswering(s)
+    answer(s, { kind: 'player', id: ids[0]! }, 'A', t)
+    answer(s, { kind: 'player', id: ids[1]! }, 'B', t)
+    t = toAnswering(s, t + 20_000)
+    answer(s, { kind: 'player', id: ids[0]! }, 'B', t)
+    answer(s, { kind: 'player', id: ids[1]! }, 'B', t)
+    tick(s, t + 10_000 + GRACE_MS)
+    hostPick(s, 'B', t + 12_000)
+    advance(s, t + 20_000)
+    const fans = summarize(s).vipFans
+    expect(fans).toHaveLength(1)
+    expect(fans[0]).toMatchObject({ vipName: 'Kevin Lai', questions: 2 })
+    expect(fans[0]!.ranking).toEqual([{ name: 'a', matches: 2 }, { name: 'b', matches: 1 }])
+  })
+
+  it('預設答案只能是 A 或 B', () => {
+    expect(validateBank(bankOf({ type: 'C', vipId: 'kevin', vipPreset: 'X' as never }), VIPS)).toContain('預設答案')
   })
 })

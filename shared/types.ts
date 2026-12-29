@@ -37,6 +37,8 @@ export interface Question {
   survive?: 'majority' | 'minority'
   /** C 類：以哪位指定人物的作答為準 */
   vipId?: string
+  /** C 類：事先填好的指定人物答案；有填就不用等他現場作答 */
+  vipPreset?: Choice | null
   /** 作答秒數 */
   seconds: number
 }
@@ -145,6 +147,8 @@ export interface PublicQuestion {
   type: QuestionType
   survive: 'majority' | 'minority' | null
   vipName: string | null
+  /** C 類：答案是否已事先填好（不透露內容） */
+  vipPreset: boolean
   seconds: number
 }
 
@@ -174,7 +178,8 @@ export interface Summary {
   winners: RankEntry[]
   players: PlayerSummary[]
   questions: { index: number; text: string; result: QResult | null; fastest: string | null }[]
-  vipFans: { vipId: string; vipName: string; ranking: { name: string; matches: number }[] }[]
+  /** questions：這位指定人物有幾題 */
+  vipFans: { vipId: string; vipName: string; questions: number; ranking: { name: string; matches: number }[] }[]
 }
 
 export interface PublicState {

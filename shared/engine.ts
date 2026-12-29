@@ -260,7 +260,7 @@ function allRequiredAnswered(s: GameState): boolean {
   const players = allPlayers(s)
   if (players.length === 0) return false
   if (!players.every((p) => book[p.id])) return false
-  if (q.type === 'C') return !!(q.vipId && s.vipAnswers[s.qIndex]?.[q.vipId])
+  if (q.type === 'C') return !!q.vipPreset || !!(q.vipId && s.vipAnswers[s.qIndex]?.[q.vipId])
   return true
 }
 
@@ -273,12 +273,13 @@ function close(s: GameState, now: number): void {
   const q = currentQuestion(s)!
   s.phaseEndsAt = null
   if (q.type === 'C') {
-    const vipAns = q.vipId ? s.vipAnswers[s.qIndex]?.[q.vipId] : undefined
-    if (!vipAns) {
+    // 事先填好的答案優先；沒填才看指定人物現場作答
+    const choice = q.vipPreset ?? (q.vipId ? s.vipAnswers[s.qIndex]?.[q.vipId]?.choice : undefined)
+    if (!choice) {
       s.phase = 'judging'
       return
     }
-    reveal(s, vipAns.choice, false, now)
+    reveal(s, choice, false, now)
     return
   }
   reveal(s, null, false, now)
@@ -434,21 +435,24 @@ export function summarize(s: GameState): Summary {
     return { index, text: q.text, result: res, fastest }
   }).filter((q) => q.result)
 
+  // 以公布結果裡指定人物的選擇為準（現場作答、事先填好、主持人代選都算）
   const vipFans = Object.values(s.vips).map((v) => {
     const matches = new Map<string, number>()
-    for (const [qi, book] of Object.entries(s.vipAnswers)) {
-      const va = book[v.id]
-      if (!va) continue
+    let questions = 0
+    for (const [qi, res] of Object.entries(s.results)) {
+      const q = qs[Number(qi)]
+      if (!q || q.type !== 'C' || q.vipId !== v.id || !res.vipChoice) continue
+      questions++
       for (const [pid, a] of Object.entries(s.answers[Number(qi)] ?? {})) {
-        if (a.choice === va.choice) matches.set(pid, (matches.get(pid) ?? 0) + 1)
+        if (a.choice === res.vipChoice) matches.set(pid, (matches.get(pid) ?? 0) + 1)
       }
     }
     const ranking = [...matches.entries()]
       .map(([pid, m]) => ({ name: s.players[pid]?.name ?? '?', matches: m }))
       .sort((a, b) => b.matches - a.matches)
       .slice(0, 10)
-    return { vipId: v.id, vipName: v.name, ranking }
-  })
+    return { vipId: v.id, vipName: v.name, questions, ranking }
+  }).filter((f) => f.questions > 0)
 
   return {
     winners: rank.slice(0, s.settings.prizeCount),
@@ -473,6 +477,7 @@ export function validateBank(bank: Bank, vips: Record<string, Vip>): string | nu
     if (q.type === 'A' && q.correct !== 'A' && q.correct !== 'B') return `${label}：A 類需要設定正確答案`
     if (q.type === 'B' && q.survive !== 'majority' && q.survive !== 'minority') return `${label}：B 類需要設定多數或少數存活`
     if (q.type === 'C' && (!q.vipId || !vips[q.vipId])) return `${label}：C 類需要指定人物`
+    if (q.vipPreset != null && q.vipPreset !== 'A' && q.vipPreset !== 'B') return `${label}：預設答案只能是 A 或 B`
     if (!(q.seconds >= 5 && q.seconds <= 60)) return `${label}：作答秒數需介於 5～60`
     for (const img of [q.image, q.imageA, q.imageB]) if (img && !isImageUrl(img)) return `${label}：圖片網址格式錯誤`
     if (q.roundId && !bank.rounds.some((r) => r.id === q.roundId)) return `${label}：找不到所屬關卡`

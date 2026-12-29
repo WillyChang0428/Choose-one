@@ -263,6 +263,9 @@ function applyJson() {
               <option v-for="v in vips" :key="v.id" :value="v.id">{{ v.name }}</option>
             </select>
             <span v-if="!vips.length" class="text-opt-a-deep">請先到「指定人物」分頁新增</span>
+            <span class="ml-2 font-bold">他的答案</span>
+            <label class="flex items-center gap-1"><input type="radio" :checked="!q.vipPreset" :name="`preset-${q.id}`" @change="q.vipPreset = null">現場作答</label>
+            <label v-for="c in (['A', 'B'] as const)" :key="c" class="flex items-center gap-1"><input v-model="q.vipPreset" type="radio" :value="c" :name="`preset-${q.id}`">事先填 {{ c }}</label>
           </template>
           <span v-for="p in problems(q)" :key="p" class="font-bold text-opt-a-deep">・{{ p }}</span>
         </div>

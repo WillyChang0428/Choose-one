@@ -73,12 +73,11 @@ const missedReason = computed(() => {
   if (q.value?.type === 'B') return `你選了${q.value.survive === 'minority' ? '多數' : '少數'}的那邊`
   return '答錯了'
 })
-const myFanRank = computed(() => {
-  const f = pub.value?.summary?.vipFans[0]
-  if (!f || !me.value) return null
-  const i = f.ranking.findIndex((r) => r.name === me.value!.name)
-  return i >= 0 && i < 3 ? { rank: i + 1, vipName: f.vipName, matches: f.ranking[i]!.matches } : null
-})
+// 每位指定人物各自的「最懂他的人」前 3 名
+const myFanRanks = computed(() => (pub.value?.summary?.vipFans ?? []).flatMap((f) => {
+  const i = me.value ? f.ranking.findIndex((r) => r.name === me.value!.name) : -1
+  return i >= 0 && i < 3 ? [{ rank: i + 1, vipName: f.vipName, matches: f.ranking[i]!.matches, questions: f.questions }] : []
+}))
 
 const rootClass = computed(() => {
   if (showScored.value) return 'bg-ink text-cream'
@@ -149,7 +148,8 @@ const urgent = computed(() => phase.value === 'answering' && remaining.value <= 
         </div>
         <h2 class="leading-snug font-black" :style="{ fontSize: fitSize(q.text, [[20, 28], [40, 23]], 19) }">{{ q.text }}</h2>
         <img v-if="q.image" :src="q.image" class="max-h-44 min-h-0 w-full flex-1 rounded-[20px] object-contain" alt="">
-        <p v-if="isVip && q.type === 'C'" class="text-sm font-bold text-opt-a-deep">這題大家要猜你的選擇！</p>
+        <p v-if="isVip && q.type === 'C' && q.vipPreset" class="text-sm font-bold text-opt-a-deep">這題的答案已事先填好，不用作答，看大家猜得準不準吧！</p>
+        <p v-else-if="isVip && q.type === 'C'" class="text-sm font-bold text-opt-a-deep">這題大家要猜你的選擇！</p>
 
         <div class="mt-auto flex flex-col gap-3.5">
           <button
@@ -162,7 +162,7 @@ const urgent = computed(() => phase.value === 'answering' && remaining.value <= 
               locked && chosen !== c ? 'scale-95 opacity-40' : '',
               !locked && phase === 'answering' ? 'active:scale-95' : '',
             ]"
-            :disabled="locked || phase !== 'answering' || pub?.paused"
+            :disabled="locked || phase !== 'answering' || pub?.paused || (isVip && q.vipPreset)"
             @click="pick(c)"
           >
             <span class="grid size-12 place-items-center rounded-full bg-white font-num text-3xl" :class="c === 'A' ? 'text-opt-a-deep' : 'text-opt-b-deep'">{{ c }}</span>
@@ -250,11 +250,11 @@ const urgent = computed(() => phase.value === 'answering' && remaining.value <= 
             <span class="text-[13px] text-ink-3">平均作答</span>
             <span class="font-num text-[40px] leading-none text-opt-a-deep">{{ mySummary.avgMs != null ? (mySummary.avgMs / 1000).toFixed(1) : '–' }}<span class="text-base text-ink-3">秒</span></span>
           </div>
-          <div v-if="myFanRank" class="col-span-3 flex items-center gap-3 rounded-[20px] border-2 border-opt-b/50 bg-opt-b/10 p-4">
+          <div v-for="f in myFanRanks" :key="f.vipName" class="col-span-3 flex items-center gap-3 rounded-[20px] border-2 border-opt-b/50 bg-opt-b/10 p-4">
             <Icon name="crown" :size="28" :stroke="2.2" class="text-opt-a-deep" />
             <div>
-              <p class="font-black text-opt-a-deep">最懂 {{ myFanRank.vipName }} 第 {{ myFanRank.rank }} 名</p>
-              <p class="text-[13px] text-ink-2">{{ myFanRank.matches }} 題跟他選得一樣</p>
+              <p class="font-black text-opt-a-deep">最懂 {{ f.vipName }} 第 {{ f.rank }} 名</p>
+              <p class="text-[13px] text-ink-2">{{ f.questions }} 題中有 {{ f.matches }} 題跟他選得一樣</p>
             </div>
           </div>
         </div>

@@ -173,7 +173,7 @@ const players = computed(() => [...(admin.value?.players ?? [])].sort((a, b) => 
       <p class="mt-2 text-opt-a-deep">
         <template v-if="q.type === 'A'">正確答案：{{ q.correct }}</template>
         <template v-else-if="q.type === 'B'">{{ q.survive === 'minority' ? '選少數的得分' : '選多數的得分' }}</template>
-        <template v-else>以 {{ vipName(q.vipId) }} 為準・{{ admin.vipAnswer ? `已作答：${admin.vipAnswer}` : '尚未作答' }}</template>
+        <template v-else>以 {{ vipName(q.vipId) }} 為準・{{ q.vipPreset ? `事先填好：${q.vipPreset}` : admin.vipAnswer ? `現場已作答：${admin.vipAnswer}` : '等他現場作答' }}</template>
       </p>
       <p v-if="pub.result" class="mt-2 text-ink-2">
         結果：A {{ pub.result.counts.A }}・B {{ pub.result.counts.B }}・未答 {{ pub.result.counts.none }}・得分 {{ pub.result.scorerCount }} 人

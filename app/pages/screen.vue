@@ -285,7 +285,8 @@ const bulbs = Array.from({ length: 40 }, (_, i) => i)
                   <img v-if="vipOfQ.photo" :src="vipOfQ.photo" class="size-24 rounded-full border-[3px] border-opt-a-deep object-cover" alt="">
                   <span v-else class="grid size-24 place-items-center rounded-full border-[3px] border-opt-a-deep bg-cream text-opt-a-deep"><Icon name="crown" :size="48" /></span>
                   <span class="text-[28px] font-black text-opt-a-deep">{{ vipOfQ.name }}</span>
-                  <span v-if="vipOfQ.answered" class="animate-pop flex items-center gap-2 text-[22px] font-bold"><Icon name="lock" :size="22" :stroke="2.4" />已作答・保密中</span>
+                  <span v-if="q.vipPreset" class="flex items-center gap-2 text-[22px] font-bold"><Icon name="lock" :size="22" :stroke="2.4" />答案已事先封存</span>
+                  <span v-else-if="vipOfQ.answered" class="animate-pop flex items-center gap-2 text-[22px] font-bold"><Icon name="lock" :size="22" :stroke="2.4" />已作答・保密中</span>
                   <span v-else class="text-[22px] text-ink-3">思考中…</span>
                 </div>
                 <p v-if="phase === 'judging'" class="text-center text-2xl text-ink-2">等待主持人…</p>
@@ -362,7 +363,7 @@ const bulbs = Array.from({ length: 40 }, (_, i) => i)
               <div v-for="(r, i) in f.ranking.slice(0, 3)" :key="r.name" class="flex items-center gap-3 text-[22px]">
                 <span class="grid size-9 place-items-center rounded-full font-num text-xl" :class="['bg-opt-b text-ink', 'bg-[#D8D2C8] text-ink', 'bg-[#D79B6A] text-ink'][i]">{{ i + 1 }}</span>
                 <span class="min-w-0 flex-1 truncate font-bold">{{ r.name }}</span>
-                <span class="text-ink-3">{{ r.matches }} 題</span>
+                <span class="text-ink-3">{{ r.matches }} / {{ f.questions }} 題</span>
               </div>
               <p v-if="!f.ranking.length" class="text-xl text-ink-3">還沒有人跟他選得一樣</p>
             </div>

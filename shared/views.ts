@@ -21,6 +21,7 @@ export function publicQuestion(s: GameState): PublicQuestion | null {
     type: q.type,
     survive: q.type === 'B' ? q.survive ?? 'majority' : null,
     vipName: q.type === 'C' && q.vipId ? s.vips[q.vipId]?.name ?? null : null,
+    vipPreset: q.type === 'C' && !!q.vipPreset,
     seconds: q.seconds,
   }
 }
@@ -107,6 +108,6 @@ export function adminExtra(
       .map((p) => ({ ...p, token: '', online: online.players.has(p.id), score: rm.get(p.id)?.score ?? 0, rank: rm.get(p.id)?.rank ?? 0 })),
     online: { players: online.players.size, screens: online.screens, vips: [...online.vips] },
     currentQuestion: q,
-    vipAnswer: q?.type === 'C' && q.vipId ? s.vipAnswers[s.qIndex]?.[q.vipId]?.choice ?? null : null,
+    vipAnswer: q?.type === 'C' && q.vipId ? q.vipPreset ?? s.vipAnswers[s.qIndex]?.[q.vipId]?.choice ?? null : null,
   }
 }
