@@ -61,6 +61,12 @@ export class GameRoom extends DurableObject<Env> {
     for (const [k, r] of Object.entries(this.s.results)) if (!Array.isArray((r as { scorers?: unknown }).scorers)) delete this.s.results[Number(k)]
     this.s.players = m.get('players') ?? {}
     this.s.answers = m.get('answers') ?? {}
+    // 顯示名稱由「Kevin Lai」改為「Kevin」（全部資料載入完才存檔，避免蓋掉玩家資料）
+    const kevin = this.s.vips.kevin
+    if (kevin && kevin.name === 'Kevin Lai') {
+      kevin.name = 'Kevin'
+      this.persist(true)
+    }
   }
 
   private persist(all = false): void {

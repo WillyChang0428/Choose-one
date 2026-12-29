@@ -9,7 +9,7 @@ import {
 import { playerMe, publicState, vipMe } from '../shared/views'
 import type { Bank, GameState, Question, Vip } from '../shared/types'
 
-const VIPS: Record<string, Vip> = { kevin: { id: 'kevin', name: 'Kevin Lai', token: 't', photo: null } }
+const VIPS: Record<string, Vip> = { kevin: { id: 'kevin', name: 'Kevin', token: 't', photo: null } }
 
 function bankOf(...qs: Partial<Question>[]): Bank {
   return {
@@ -45,7 +45,7 @@ describe('join', () => {
     const s = createState(bankOf({}), structuredClone(VIPS))
     expect(join(s, '  ', 0)).toMatchObject({ ok: false })
     expect(join(s, '一二三四五六七八九十一二三', 0)).toMatchObject({ ok: false })
-    expect(join(s, 'kevin lai', 0)).toMatchObject({ ok: false, error: '這個名字保留給特別來賓' })
+    expect(join(s, ' KEVIN ', 0)).toMatchObject({ ok: false, error: '這個名字保留給特別來賓' })
     expect(join(s, 'Amy', 0)).toMatchObject({ ok: true })
     expect(join(s, ' amy ', 0)).toMatchObject({ ok: false, error: '這個暱稱已經有人用了' })
   })
@@ -376,7 +376,7 @@ describe('C 類事先填好的答案', () => {
     advance(s, t + 20_000)
     const fans = summarize(s).vipFans
     expect(fans).toHaveLength(1)
-    expect(fans[0]).toMatchObject({ vipName: 'Kevin Lai', questions: 2 })
+    expect(fans[0]).toMatchObject({ vipName: 'Kevin', questions: 2 })
     expect(fans[0]!.ranking).toEqual([{ name: 'a', matches: 2 }, { name: 'b', matches: 1 }])
   })
 

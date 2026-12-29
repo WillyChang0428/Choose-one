@@ -2,7 +2,7 @@ import type { Bank, Vip } from './types'
 
 /** 預設題庫：2027 尾牙題目（同內容在 samples/bank-2027.json，可從控制台一鍵載入） */
 export const SEED_VIPS: Record<string, Vip> = {
-  kevin: { id: 'kevin', name: 'Kevin Lai', token: '', photo: null },
+  kevin: { id: 'kevin', name: 'Kevin', token: '', photo: null },
   james: { id: 'james', name: 'James', token: '', photo: null },
 }
 
