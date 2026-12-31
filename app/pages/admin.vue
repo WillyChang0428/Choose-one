@@ -198,7 +198,7 @@ const players = computed(() => [...(admin.value?.players ?? [])].sort((a, b) => 
           <span class="flex-1 truncate">{{ p.name }}</span>
           <span v-if="p.rank <= pub.settings.prizeCount && phase !== 'lobby'" class="rounded-full bg-opt-a/15 px-2 text-xs font-bold text-opt-a-deep">得獎名單內</span>
           <span v-if="p.muted" class="text-xs text-opt-a-deep">已禁言</span>
-          <span class="w-14 text-right"><b class="font-num text-lg">{{ p.score }}</b> 分</span>
+          <span class="w-14 text-right"><b class="font-num text-lg">{{ fmtScore(p.score) }}</b> 分</span>
           <button class="btn-sm" @click="act({ action: 'mute', playerId: p.id, muted: !p.muted })">{{ p.muted ? '解除禁言' : '禁言' }}</button>
           <button class="btn-sm !text-opt-a-deep" @click="act({ action: 'kick', playerId: p.id }, `把 ${p.name} 移出遊戲？`)">移出</button>
         </div>
@@ -237,7 +237,7 @@ const players = computed(() => [...(admin.value?.players ?? [])].sort((a, b) => 
           <label class="flex flex-col gap-1">得獎名額（積分前幾名）<input v-model.number="prizeCount" type="number" min="1" max="200" class="w-28 rounded-lg border border-ink/20 bg-transparent px-3 py-2"></label>
           <button class="btn-primary" @click="act({ action: 'settings', settings: { prizeCount } })">儲存</button>
         </div>
-        <p class="text-ink-3">每題答對得 1 分；同分時，答對題目的作答總時間越短，名次越前面。結算畫面會列出前 {{ pub.settings.prizeCount }} 名。</p>
+        <p class="text-ink-3">答對得 1 分；勾選「搶快計分」的關卡，答對得 1～2 分（答越快越高，可有小數）。同分時，答對題目的作答總時間越短，名次越前面。結算畫面會列出前 {{ pub.settings.prizeCount }} 名。</p>
         <div class="space-y-2 rounded-xl bg-ink/5 p-3">
           <label class="flex items-center gap-2 font-bold">
             <input type="checkbox" :checked="pub.settings.autoAdvance" @change="act({ action: 'settings', settings: { autoAdvance: ($event.target as HTMLInputElement).checked } })">

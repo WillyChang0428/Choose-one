@@ -387,3 +387,49 @@ describe('C 類事先填好的答案', () => {
     expect(validateBank(bankOf({ type: 'C', vipId: 'kevin', vipPreset: 'X' as never }), VIPS)).toContain('預設答案')
   })
 })
+
+describe('搶快計分（第一關）', () => {
+  const speedBank = (...qs: Partial<Question>[]): Bank => {
+    const b = bankOf(...qs)
+    b.rounds = [{ id: 'r1', title: '知識', description: '', speed: true }, { id: 'r2', title: '從眾', description: '' }]
+    return b
+  }
+
+  it('答對得 1～2 分，越快越高；答錯 0 分', () => {
+    const { s, ids } = setup(speedBank({ seconds: 10 }), ['快', '慢', '錯'])
+    const t = toAnswering(s)
+    answer(s, { kind: 'player', id: ids[0]! }, 'A', t + 1000) // 剩 90%
+    answer(s, { kind: 'player', id: ids[1]! }, 'A', t + 7500) // 剩 25%
+    answer(s, { kind: 'player', id: ids[2]! }, 'B', t + 500)
+    expect(s.phase).toBe('reveal')
+    const r = ranking(s)
+    expect(r.map((e) => [e.name, e.score])).toEqual([['快', 1.9], ['慢', 1.25], ['錯', 0]])
+    expect(playerMe(s, ids[0]!)).toMatchObject({ scored: true, gained: 1.9 })
+    expect(playerMe(s, ids[2]!)).toMatchObject({ scored: false, gained: 0 })
+    expect(publicState(s, t).question).toMatchObject({ speed: true })
+    expect(JSON.stringify(publicState(s, t))).not.toContain('"points"')
+  })
+
+  it('非搶快關卡答對固定 1 分，總分保留兩位小數', () => {
+    const { s, ids } = setup(speedBank({ seconds: 15 }, { roundId: 'r2', type: 'B', survive: 'majority' }), ['a'])
+    let t = toAnswering(s)
+    answer(s, { kind: 'player', id: ids[0]! }, 'A', t + 1000) // 1 + 14/15 = 1.93
+    t = toAnswering(s, t + 20_000)
+    answer(s, { kind: 'player', id: ids[0]! }, 'B', t + 9000)
+    expect(playerMe(s, ids[0]!)).toMatchObject({ gained: 1, score: 2.93 })
+  })
+
+  it('撤銷本題會收回搶快分數', () => {
+    const { s, ids } = setup(speedBank({}), ['a'])
+    const t = toAnswering(s)
+    answer(s, { kind: 'player', id: ids[0]! }, 'A', t + 100)
+    expect(ranking(s)[0]!.score).toBeGreaterThan(1.9)
+    undo(s)
+    expect(ranking(s)[0]!.score).toBe(0)
+  })
+
+  it('尾牙題庫只有第一關搶快', async () => {
+    const { SEED_BANK } = await import('../shared/seed')
+    expect(SEED_BANK.rounds.map((r) => !!r.speed)).toEqual([true, false, false])
+  })
+})

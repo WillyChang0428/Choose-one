@@ -19,6 +19,8 @@ export interface Round {
   id: string
   title: string
   description: string
+  /** 搶快計分：答對得 1～2 分，答越快分數越高（否則答對固定 1 分） */
+  speed?: boolean
 }
 
 export interface Question {
@@ -80,6 +82,8 @@ export interface QResult {
   counts: { A: number; B: number; none: number }
   /** 本題得分的玩家 id */
   scorers: string[]
+  /** 每位得分玩家這題拿到的分數（舊資料沒有時視為 1 分） */
+  points?: Record<string, number>
   /** C 類：指定人物的選擇 */
   vipChoice: Choice | null
   /** C 類：是否由主持人代選 */
@@ -149,10 +153,12 @@ export interface PublicQuestion {
   vipName: string | null
   /** C 類：答案是否已事先填好（不透露內容） */
   vipPreset: boolean
+  /** 這一關是否搶快計分 */
+  speed: boolean
   seconds: number
 }
 
-export interface PublicResult extends Omit<QResult, 'scorers'> {
+export interface PublicResult extends Omit<QResult, 'scorers' | 'points'> {
   /** 本題得分人數 */
   scorerCount: number
   vipName: string | null
@@ -214,6 +220,8 @@ export interface MeState {
   muted: boolean
   /** 公布時：本題是否得分 */
   scored: boolean | null
+  /** 公布時：這題拿到幾分 */
+  gained: number | null
   score: number
   rank: number | null
 }

@@ -105,7 +105,7 @@ const urgent = computed(() => phase.value === 'answering' && remaining.value <= 
         <Icon v-if="isVip" name="crown" :size="16" class="text-opt-a-deep" />{{ me?.name }}
       </span>
       <span v-if="q && phase !== 'lobby' && phase !== 'finished'" :class="showScored ? 'text-cream' : 'text-ink-3'">
-        第 {{ q.index + 1 }} / {{ q.total }} 題<template v-if="!isVip">・<b :class="showScored ? 'text-cream' : 'text-ink'">{{ me?.score ?? 0 }}</b> 分</template>
+        第 {{ q.index + 1 }} / {{ q.total }} 題<template v-if="!isVip">・<b :class="showScored ? 'text-cream' : 'text-ink'">{{ fmtScore(me?.score) }}</b> 分</template>
       </span>
       <span v-else-if="phase === 'finished'" class="text-ink-3">遊戲結束</span>
       <span v-else-if="pub" class="text-ink-3">{{ pub.playerCount }} 人已加入</span>
@@ -117,7 +117,7 @@ const urgent = computed(() => phase.value === 'answering' && remaining.value <= 
         <span class="pl-[0.5em] text-[15px] font-bold tracking-[0.5em] text-opt-a-deep">2027 尾牙</span>
         <h1 class="text-[52px] leading-tight font-black text-opt-a-deep">殘酷二選一</h1>
         <p class="mt-4 text-ink-2">{{ isVip ? '你是本場的特別來賓，大家要猜你的選擇' : '已加入，等待主持人開始…' }}</p>
-        <p v-if="!isVip" class="text-sm text-ink-3">每題答對得 1 分，積分前 {{ prizeCount }} 名有獎</p>
+        <p v-if="!isVip" class="text-sm text-ink-3">每題答對得分（第一關答越快分數越高），積分前 {{ prizeCount }} 名有獎</p>
         <span class="mt-1 flex items-center gap-2 text-sm text-ink-3">
           <span class="size-2.5 animate-blink rounded-full bg-opt-a" />{{ pub?.playerCount }} 人已加入
         </span>
@@ -186,13 +186,14 @@ const urgent = computed(() => phase.value === 'answering' && remaining.value <= 
           <div class="relative grid size-[180px] place-items-center">
             <span class="absolute inset-0 animate-ring rounded-full border-4 border-cream" />
             <span class="absolute inset-0 animate-ring rounded-full border-4 border-cream [animation-delay:.8s]" />
-            <span class="animate-pop grid size-[140px] place-items-center rounded-full bg-cream font-num text-[64px] text-ink">+1</span>
+            <span class="animate-pop grid size-[140px] place-items-center rounded-full bg-cream font-num text-ink" :class="Number.isInteger(me?.gained ?? 1) ? 'text-[64px]' : 'text-[42px]'">+{{ fmtScore(me?.gained ?? 1) }}</span>
           </div>
           <h2 class="text-[56px] leading-none font-black [text-shadow:0_4px_0_var(--color-opt-a-deep)]">得分！</h2>
           <p class="text-[17px]">
             <template v-if="res.outcome === 'tie'">平手！有作答的人都得分</template>
             <template v-else-if="q.type === 'C'">你和 {{ res.vipName }} 想的一樣</template>
             <template v-else-if="q.type === 'B'">你選了{{ q.survive === 'minority' ? '少數' : '多數' }}的那邊</template>
+            <template v-else-if="q.speed">答對了，越快分數越高</template>
             <template v-else>答對了</template>
           </p>
         </div>
@@ -244,7 +245,7 @@ const urgent = computed(() => phase.value === 'answering' && remaining.value <= 
           </div>
           <div class="flex flex-col gap-1 rounded-[20px] bg-ink/6 p-4">
             <span class="text-[13px] text-ink-3">總分</span>
-            <span class="font-num text-[40px] leading-none text-opt-a-deep">{{ mySummary.score }}</span>
+            <span class="font-num text-[40px] leading-none text-opt-a-deep">{{ fmtScore(mySummary.score) }}</span>
           </div>
           <div class="flex flex-col gap-1 rounded-[20px] bg-ink/6 p-4">
             <span class="text-[13px] text-ink-3">平均作答</span>

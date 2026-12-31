@@ -153,7 +153,7 @@ const bulbs = Array.from({ length: 40 }, (_, i) => i)
             <div class="flex flex-col items-center gap-2.5">
               <span class="pl-[0.6em] text-[22px] font-bold tracking-[0.6em] text-opt-a-deep">2027 尾牙</span>
               <h1 class="text-[112px] leading-none font-black whitespace-nowrap text-opt-a-deep">殘酷二選一</h1>
-              <p class="mt-1.5 text-2xl text-ink-2">每題答對得 1 分・積分前 {{ prizeCount }} 名有獎</p>
+              <p class="mt-1.5 text-2xl text-ink-2">每題答對得分・第一關答越快分數越高・積分前 {{ prizeCount }} 名有獎</p>
             </div>
             <div class="rounded-3xl border-[6px] border-opt-b bg-white p-[18px]">
               <QrCode v-if="joinUrl" :value="joinUrl" :size="300" />
@@ -314,7 +314,7 @@ const bulbs = Array.from({ length: 40 }, (_, i) => i)
                     <div v-for="e in (pub?.leaderboard ?? []).slice(0, q.type === 'C' ? 3 : 5)" :key="e.id" class="animate-rise flex items-center gap-3 text-[22px]">
                       <span class="w-7 font-num text-opt-b">{{ e.rank }}</span>
                       <span class="min-w-0 flex-1 truncate font-bold">{{ e.name }}</span>
-                      <span class="font-num">{{ e.score }}</span>
+                      <span class="font-num">{{ fmtScore(e.score) }}</span>
                     </div>
                   </template>
                   <span v-else class="m-auto font-num text-6xl text-cream/25">?</span>
@@ -350,7 +350,7 @@ const bulbs = Array.from({ length: 40 }, (_, i) => i)
               >
                 <span class="w-8 shrink-0 font-num text-[28px]" :class="i < 3 ? 'text-white' : 'text-opt-a-deep'">{{ w.rank }}</span>
                 <span class="min-w-0 flex-1 truncate text-[26px] font-black">{{ w.name }}</span>
-                <span class="shrink-0 font-num text-2xl" :class="i < 3 ? 'text-white' : 'text-ink-2'">{{ w.score }}<span class="text-base"> 分</span></span>
+                <span class="shrink-0 font-num text-2xl" :class="i < 3 ? 'text-white' : 'text-ink-2'">{{ fmtScore(w.score) }}<span class="text-base"> 分</span></span>
               </div>
             </div>
             <div class="flex items-center gap-3 text-2xl text-ink-2">

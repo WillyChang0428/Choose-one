@@ -5,7 +5,7 @@ export const SEED_VIPS: Record<string, Vip> = {}
 
 export const SEED_BANK: Bank = {
   rounds: [
-    {"id": "r1", "title": "第一關：知識大考驗", "description": "答案事先訂好，答對的得分！"},
+    {"id": "r1", "title": "第一關：知識大考驗", "description": "答對得分，答越快分數越高！", "speed": true},
     {"id": "r2", "title": "第二關：從眾生存", "description": "選最多人選的那一邊得分！"},
     {"id": "r3", "title": "第三關：選少的贏", "description": "選最少人選的那一邊得分！"},
   ],

@@ -3,7 +3,8 @@
     {
       "id": "r1",
       "title": "第一關：知識大考驗",
-      "description": "答案事先訂好，答對的得分！"
+      "description": "答對得分，答越快分數越高！",
+      "speed": true
     },
     {
       "id": "r2",

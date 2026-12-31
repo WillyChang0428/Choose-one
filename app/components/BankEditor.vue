@@ -136,7 +136,7 @@ function loadOfficial() {
   // 對應指定人物：先找相同 id，再找相同名字；都沒有就自動新增
   const map: Record<string, string> = {}
   const missing: { id: string; name: string }[] = []
-  for (const need of bank2027.vips) {
+  for (const need of bank2027.vips as { id: string; name: string }[]) {
     const found = props.vips.find((v) => v.id === need.id)
       ?? props.vips.find((v) => v.name.trim().toLowerCase() === need.name.toLowerCase())
     map[need.id] = found?.id ?? need.id
@@ -190,7 +190,8 @@ function applyJson() {
       <div v-for="(r, i) in draft.rounds" :key="r.id" class="flex flex-wrap items-center gap-2 rounded-xl bg-ink/5 p-2">
         <span class="w-14 font-bold text-ink-3">第 {{ i + 1 }} 關</span>
         <input v-model="r.title" class="field w-48" :class="{ '!border-opt-a-deep': !r.title.trim() }" placeholder="關卡名稱" :aria-label="`第 ${i + 1} 關名稱`">
-        <input v-model="r.description" class="field min-w-0 flex-1" placeholder="規則說明，例如：選人數多的那邊才能活下來！" :aria-label="`第 ${i + 1} 關說明`">
+        <input v-model="r.description" class="field min-w-0 flex-1" placeholder="規則說明，例如：選人數多的那邊才能得分！" :aria-label="`第 ${i + 1} 關說明`">
+        <label class="flex items-center gap-1 text-sm" title="答對得 1～2 分，答越快分數越高"><input v-model="r.speed" type="checkbox">搶快計分</label>
         <button class="btn-sm" :disabled="i === 0" aria-label="上移" @click="moveRound(i, -1)">↑</button>
         <button class="btn-sm" :disabled="i === draft.rounds.length - 1" aria-label="下移" @click="moveRound(i, 1)">↓</button>
         <button class="btn-sm !text-opt-a-deep" :disabled="roundUsed(r)" :title="roundUsed(r) ? '還有題目屬於這一關' : ''" @click="removeRound(i)">刪除</button>

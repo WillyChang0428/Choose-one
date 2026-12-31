@@ -336,10 +336,24 @@ export function judge(
   return { outcome, winner, counts, scorers, vipChoice: q.type === 'C' ? vipChoice : null }
 }
 
+/** 分數只留兩位小數，避免浮點誤差 */
+export const round2 = (n: number) => Math.round(n * 100) / 100
+
+/** 這一題答對可拿幾分：搶快關卡 1～2 分（依剩餘時間比例），其他關卡固定 1 分 */
+export function pointsFor(s: GameState, q: Question, ms: number): number {
+  const speed = !!s.bank.rounds.find((r) => r.id === q.roundId)?.speed
+  if (!speed) return 1
+  const total = q.seconds * 1000
+  return round2(1 + Math.min(1, Math.max(0, (total - ms) / total)))
+}
+
 function reveal(s: GameState, vipChoice: Choice | null, hostPicked: boolean, now: number): void {
   const q = currentQuestion(s)!
-  const res = judge(q, allPlayers(s).map((p) => p.id), s.answers[s.qIndex] ?? {}, vipChoice)
-  s.results[s.qIndex] = { ...res, hostPicked }
+  const book = s.answers[s.qIndex] ?? {}
+  const res = judge(q, allPlayers(s).map((p) => p.id), book, vipChoice)
+  const points: Record<string, number> = {}
+  for (const pid of res.scorers) points[pid] = pointsFor(s, q, book[pid]?.ms ?? 0)
+  s.results[s.qIndex] = { ...res, points, hostPicked }
   s.phase = 'reveal'
   s.phaseEndsAt = null
   scheduleAuto(s, now, s.settings.revealSeconds)
@@ -394,7 +408,7 @@ export function ranking(s: GameState): RankEntry[] {
     const book = s.answers[Number(qi)] ?? {}
     for (const pid of Object.keys(book)) answered.set(pid, (answered.get(pid) ?? 0) + 1)
     for (const pid of res.scorers) {
-      score.set(pid, (score.get(pid) ?? 0) + 1)
+      score.set(pid, round2((score.get(pid) ?? 0) + (res.points?.[pid] ?? 1)))
       scoreMs.set(pid, (scoreMs.get(pid) ?? 0) + (book[pid]?.ms ?? 0))
     }
   }

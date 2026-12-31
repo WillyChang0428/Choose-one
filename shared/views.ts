@@ -22,12 +22,13 @@ export function publicQuestion(s: GameState): PublicQuestion | null {
     survive: q.type === 'B' ? q.survive ?? 'majority' : null,
     vipName: q.type === 'C' && q.vipId ? s.vips[q.vipId]?.name ?? null : null,
     vipPreset: q.type === 'C' && !!q.vipPreset,
+    speed: !!round?.speed,
     seconds: q.seconds,
   }
 }
 
-function withoutScorers<T extends { scorers: string[] }>(r: T): Omit<T, 'scorers'> {
-  const { scorers: _, ...rest } = r
+function withoutScorers<T extends { scorers: string[]; points?: unknown }>(r: T): Omit<T, 'scorers' | 'points'> {
+  const { scorers: _, points: __, ...rest } = r
   return rest
 }
 
@@ -82,6 +83,7 @@ export function playerMe(s: GameState, playerId: string, ranks?: Map<string, Ran
   return {
     kind: 'player', id: p.id, name: p.name, answered: !!a, choice: a?.choice ?? null, muted: p.muted,
     scored: res ? res.scorers.includes(p.id) : null,
+    gained: res ? (res.scorers.includes(p.id) ? res.points?.[p.id] ?? 1 : 0) : null,
     score: mine?.score ?? 0,
     rank: mine?.rank ?? null,
   }
@@ -92,7 +94,7 @@ export function vipMe(s: GameState, vipId: string): MeState | null {
   if (!v) return null
   const a = s.vipAnswers[s.qIndex]?.[v.id]
   // 指定人物的選擇不回傳到手機，避免旁人偷看
-  return { kind: 'vip', id: v.id, name: v.name, answered: !!a, choice: null, muted: false, scored: null, score: 0, rank: null }
+  return { kind: 'vip', id: v.id, name: v.name, answered: !!a, choice: null, muted: false, scored: null, gained: null, score: 0, rank: null }
 }
 
 export function adminExtra(
