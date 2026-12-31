@@ -114,8 +114,8 @@
       "type": "B",
       "survive": "majority",
       "text": "你寧願？",
-      "optionA": "每次吃飯都有人在旁邊直播",
-      "optionB": "每次吃飯都要自己一個人吃"
+      "optionA": "唱歌永遠超級難聽",
+      "optionB": "唱任何歌詞都會變成佛經"
     },
     {
       "id": "q11",
@@ -134,8 +134,8 @@
       "type": "B",
       "survive": "majority",
       "text": "你寧願？",
-      "optionA": "冰淇淋永遠是融化的",
-      "optionB": "洋芋片永遠是軟的"
+      "optionA": "不小心把抱怨工作的話傳給老闆",
+      "optionB": "不小心把同事八卦傳到大群組"
     },
     {
       "id": "q13",
@@ -144,8 +144,8 @@
       "type": "B",
       "survive": "majority",
       "text": "你寧願？",
-      "optionA": "知道所有問題的答案",
-      "optionB": "永遠可以問對的問題"
+      "optionA": "過紅綠燈永遠是黃燈的能力",
+      "optionB": "不會溺死、但也不會游泳的能力"
     },
     {
       "id": "q14",
@@ -154,8 +154,8 @@
       "type": "B",
       "survive": "majority",
       "text": "你寧願？",
-      "optionA": "說話只能用押韻的",
-      "optionB": "說話只能用唱的"
+      "optionA": "說話只能用唱的",
+      "optionB": "永遠只能說反話"
     },
     {
       "id": "q15",
@@ -164,8 +164,8 @@
       "type": "B",
       "survive": "majority",
       "text": "你寧願？",
-      "optionA": "幫朋友搬家一天",
-      "optionB": "幫朋友顧 2 歲小孩一天"
+      "optionA": "每次打噴嚏會噴亮片",
+      "optionB": "每次打嗝會吹泡泡"
     },
     {
       "id": "q16",
@@ -174,8 +174,8 @@
       "type": "B",
       "survive": "majority",
       "text": "你寧願？",
-      "optionA": "沒有手機一年",
-      "optionB": "沒有朋友一年"
+      "optionA": "可以穿牆，但有 10% 機率卡住",
+      "optionB": "可以隱形，但只有閉眼的時候"
     },
     {
       "id": "q17",
@@ -184,8 +184,8 @@
       "type": "B",
       "survive": "majority",
       "text": "你寧願？",
-      "optionA": "永遠不用睡覺",
-      "optionB": "永遠不用吃飯"
+      "optionA": "永遠都睡不飽，但不會遲到",
+      "optionB": "永遠都睡很飽，但會遲到"
     },
     {
       "id": "q18",
@@ -194,8 +194,8 @@
       "type": "B",
       "survive": "majority",
       "text": "你寧願？",
-      "optionA": "聽得懂所有動物說話",
-      "optionB": "會講世界上所有語言"
+      "optionA": "追劇永遠會被劇透",
+      "optionB": "追的劇永遠會爛尾"
     },
     {
       "id": "q19",
@@ -204,8 +204,8 @@
       "type": "B",
       "survive": "majority",
       "text": "你寧願？",
-      "optionA": "每天早上醒來都在不同的床上",
-      "optionB": "每天晚上睡覺都要站著睡"
+      "optionA": "永遠感覺臉上有一根頭髮",
+      "optionB": "永遠感覺襪子裡有小石頭"
     },
     {
       "id": "q20",
@@ -214,8 +214,8 @@
       "type": "B",
       "survive": "majority",
       "text": "你寧願？",
-      "optionA": "一緊張就開始唱國歌",
-      "optionB": "一尷尬就開始跳舞"
+      "optionA": "出門就會發現東西沒帶",
+      "optionB": "睡覺一關燈就會想上廁所"
     },
     {
       "id": "q21",
@@ -244,8 +244,8 @@
       "type": "B",
       "survive": "minority",
       "text": "你寧願？",
-      "optionA": "隨時可以哭出來",
-      "optionB": "永遠不會哭"
+      "optionA": "吃很少就飽了，但很胖",
+      "optionB": "怎麼吃都吃不飽，但很瘦"
     },
     {
       "id": "q24",
@@ -254,8 +254,8 @@
       "type": "B",
       "survive": "minority",
       "text": "你寧願？",
-      "optionA": "每天只能講 100 個字",
-      "optionB": "每天要講滿 10,000 個字才能睡覺"
+      "optionA": "臉像金城武，但身高只有 130",
+      "optionB": "身高 180，但長得像水滴魚"
     },
     {
       "id": "q25",
@@ -264,8 +264,8 @@
       "type": "B",
       "survive": "minority",
       "text": "你寧願？",
-      "optionA": "做一件讓你後悔的事",
-      "optionB": "後悔沒做一件事"
+      "optionA": "當超級英雄，但沒有人知道",
+      "optionB": "當超級偶像，但總是被跟拍"
     },
     {
       "id": "q26",
@@ -304,8 +304,8 @@
       "type": "B",
       "survive": "minority",
       "text": "你寧願？",
-      "optionA": "頭髮每天會隨機變一種顏色",
-      "optionB": "眉毛每天會隨機變一種形狀"
+      "optionA": "輸入密碼永遠都顯示密碼錯誤",
+      "optionB": "忘記密碼時，新密碼永遠都顯示和舊密碼相同"
     },
     {
       "id": "q30",
@@ -314,8 +314,8 @@
       "type": "B",
       "survive": "minority",
       "text": "你寧願？",
-      "optionA": "每次打噴嚏都會有貓叫聲",
-      "optionB": "每次打哈欠都會有狗叫聲"
+      "optionA": "每次講話都自帶鼓聲",
+      "optionB": "每次坐下就全場拍手"
     },
     {
       "id": "q31",
