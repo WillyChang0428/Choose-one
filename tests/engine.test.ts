@@ -252,14 +252,17 @@ describe('圖片', () => {
 })
 
 describe('預設題庫', () => {
-  it('尾牙題庫通過驗證，共四關', async () => {
+  it('尾牙題庫通過驗證：知識 8 題、從眾 12 題、選少 11 題', async () => {
     const { SEED_BANK, SEED_VIPS } = await import('../shared/seed')
     const b2027 = (await import('../samples/bank-2027.json')).default
     const test = (await import('../samples/test-bank.json')).default
     expect(validateBank(SEED_BANK, SEED_VIPS)).toBeNull()
     expect(validateBank(b2027 as unknown as Bank, SEED_VIPS)).toBeNull()
-    expect(validateBank(test as unknown as Bank, SEED_VIPS)).toBeNull()
-    expect(SEED_BANK.rounds).toHaveLength(4)
+    expect(validateBank(test as unknown as Bank, VIPS)).toBeNull()
+    expect(SEED_BANK.rounds).toHaveLength(3)
+    expect(SEED_BANK.questions.filter((q) => q.roundId === 'r1')).toHaveLength(8)
+    expect(SEED_BANK.questions.filter((q) => q.survive === 'majority')).toHaveLength(12)
+    expect(SEED_BANK.questions.filter((q) => q.survive === 'minority')).toHaveLength(11)
   })
 })
 

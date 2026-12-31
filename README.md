@@ -65,7 +65,7 @@ ADMIN_PASSWORD=admin npm run loadtest -- http://localhost:8787 80
 
 ## 題庫
 
-- `samples/bank-2027.json`：尾牙題庫（四關）。控制台「題庫」分頁按「**載入尾牙題庫**」再按「儲存題庫」即可；缺少的指定人物（Kevin、James）會自動新增。
+- `samples/bank-2027.json`：尾牙題庫（三關：知識大考驗 8 題、從眾生存 12 題、選少的贏 11 題）。控制台「題庫」分頁按「**載入尾牙題庫**」再按「儲存題庫」即可。
 - `samples/test-bank.json`：30 題測試題，可用「匯入」載入。
 
 ## 部署到 Cloudflare
